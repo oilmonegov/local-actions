@@ -523,7 +523,10 @@ draw();
 setInterval(() => {
     const isMoving = [...runs.values()].some(({ status }) => status !== 'completed');
 
-    if (isMoving || (route().page === 'states' && Date.now() - exampleStart < EXAMPLE_LASTS)) {
+    // Before the first run, the first page plays the example over and over.
+    const isEmpty = isLoaded && !runs.size && !calm.matches;
+
+    if (isMoving || isEmpty || (route().page === 'states' && Date.now() - exampleStart < EXAMPLE_LASTS)) {
         draw();
     }
 }, 500);

@@ -583,8 +583,15 @@ ui-segmented-control {
     max-width: 56ch;
     font-size: 17px;
 }
+.band.first > .more-words {
+    margin-top: 40px;
+    font-size: 15px;
+}
+.band.first .map {
+    margin-top: 14px;
+}
 .band.first {
-    padding-bottom: 48px;
+    padding-bottom: 8px;
 }
 .tail {
     display: block;
@@ -729,6 +736,9 @@ ui-segmented-control {
 }
 [data-slot='waterfall-bar']::before {
     content: none;
+}
+[data-slot='waterfall-bar'] > i {
+    animation: grow 700ms 200ms var(--ease) backwards;
 }
 [data-slot='waterfall-bar'] i {
     position: absolute;
@@ -1108,13 +1118,14 @@ details[open] > summary .open-word::after,
     animation-delay: 160ms;
 }
 
-/* The route map: a stop for each job */
+/* The route map: a stop for each job, and a train on the way to each that goes on */
 .map {
+    position: relative;
     margin-top: 36px;
-    padding: 20px;
+    padding: 28px 20px 20px;
     overflow-x: auto;
-    border-radius: 16px;
-    background: var(--water);
+    border-radius: 20px;
+    background: radial-gradient(circle, light-dark(#d3dfe2, #232c2f) 1px, transparent 1.4px) 0 0 / 22px 22px var(--water);
 }
 .canvas {
     position: relative;
@@ -1127,144 +1138,218 @@ details[open] > summary .open-word::after,
     fill: none;
     stroke-linecap: round;
     stroke-linejoin: round;
+    animation: lay 1100ms var(--ease);
 }
-.line-of {
-    stroke: var(--state);
-    stroke-width: 7;
-    transition: stroke 400ms;
-}
-.line-of:is(.is-idle, .is-skipped, .is-held, .is-cancelled) {
+.bed {
     stroke: var(--idle);
-    stroke-width: 5;
+    stroke-width: 6;
+}
+/* Nothing will come along here any more. */
+.bed:is(.is-skipped, .is-cancelled) {
+    stroke-width: 4;
+    stroke-dasharray: 0.1 10;
+}
+.rail {
+    stroke: var(--state);
+    stroke-width: 6;
+    stroke-dasharray: var(--done) 9999;
+    transition:
+        stroke 500ms,
+        stroke-dasharray 500ms linear;
+}
+.light {
+    stroke: color-mix(in srgb, var(--water) 75%, transparent);
+    stroke-width: 2;
+    stroke-dasharray: 22 9999;
+    animation: ride 2.4s ease-in infinite;
+}
+.joint {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    margin: -9px 0 0 -9px;
+    border: 4px solid var(--idle);
+    border-radius: 50%;
+    background: var(--card);
+    transition: border-color 500ms;
+    animation: arrive 420ms calc(var(--column) * 130ms) var(--ease) backwards;
+}
+.joint.is-success {
+    border-color: var(--good);
 }
 .train {
-    stroke: var(--water);
-    stroke-width: 2.5;
-    stroke-dasharray: 0.1 14;
-    animation: ride 900ms linear infinite;
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    width: 38px;
+    height: 16px;
+    border-radius: 6px 9px 9px 6px;
+    background: var(--state);
+    box-shadow: 0 0 0 3px var(--water);
+    offset-rotate: auto;
+    transition: offset-distance 500ms linear;
+    animation: depart 500ms 500ms var(--ease) backwards;
+}
+.train i {
+    width: 6px;
+    height: 6px;
+    border-radius: 1.5px;
+    background: var(--water);
+    animation: glow 1.5s ease-in-out infinite;
+}
+.train i:nth-child(2) {
+    animation-delay: 180ms;
+}
+.train i:nth-child(3) {
+    animation-delay: 360ms;
 }
 .halt {
-    --spot: 34px;
-    --mid: 50%;
     position: absolute;
     width: var(--label);
-    height: 96px;
-    margin: -48px 0 0 calc(var(--label) / -2);
-    border-radius: 12px;
+    margin-left: calc(var(--label) / -2);
+    padding-top: calc(var(--spot) / 2 + 8px);
+    border-radius: 14px;
     color: var(--text);
+    text-align: center;
     text-decoration: none;
+    animation: appear 480ms calc(var(--column) * 130ms) var(--ease) backwards;
 }
 .platform {
     position: absolute;
-    top: 50%;
-    left: var(--mid);
+    top: calc(var(--spot) / -2);
+    left: 50%;
     display: grid;
     place-items: center;
     width: var(--spot);
     height: var(--spot);
+    margin-left: calc(var(--spot) / -2);
+    border: 4px solid var(--state);
     border-radius: 50%;
-    background: var(--state);
-    box-shadow: 0 0 0 5px var(--water);
-    transform: translate(-50%, -50%);
-    transition: scale 200ms var(--ease);
-    animation: arrive 420ms var(--ease);
+    background: var(--card);
+    color: var(--state);
+    transition: scale 260ms var(--ease);
+    animation: arrive 480ms var(--ease);
 }
 a.halt:hover .platform {
-    scale: 1.14;
+    scale: 1.1;
+}
+a.halt:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 .platform svg {
-    width: 100%;
     fill: none;
-    stroke: var(--water);
-    stroke-width: 3;
+    stroke: currentColor;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-.platform path {
-    stroke-dasharray: 1;
-    animation: write 380ms 160ms var(--ease) backwards;
+.picture {
+    width: 50%;
+    stroke-width: 1.7;
 }
-/* A ring that fills up as the job gets on. */
-.halt.is-in_progress .platform {
-    --spot: 40px;
-    background: conic-gradient(var(--state) var(--done), color-mix(in srgb, var(--state) 20%, var(--water)) 0);
-}
-.halt.is-in_progress .platform::before {
-    content: '';
+.sign {
     position: absolute;
-    inset: 6px;
-    border-radius: 50%;
-    background: var(--card);
-}
-.halt.is-in_progress .platform i {
-    position: relative;
-    width: 12px;
-    height: 12px;
+    right: -8px;
+    bottom: -6px;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
     background: var(--state);
-    animation: breathe 1.6s ease-in-out infinite;
+    box-shadow: 0 0 0 3px var(--water);
+    animation: pop 420ms 180ms var(--ease) backwards;
 }
-.halt:is(.is-queued, .is-held, .is-skipped, .is-cancelled) .platform {
-    --spot: 28px;
-    border: 4px solid var(--idle);
-    background: var(--card);
+.platform .sign path {
+    stroke: var(--card);
+    stroke-width: 1.9;
+    stroke-dasharray: 1;
+    animation: write 340ms 420ms var(--ease) backwards;
 }
-.halt:is(.is-held, .is-skipped, .is-cancelled) .platform svg {
-    stroke: var(--calm);
-}
-.halt.is-held .platform {
-    border-color: var(--warn);
-}
-.halt.is-held .platform svg {
-    stroke: var(--warn);
-}
-.begin .platform {
-    --spot: 20px;
-    background: var(--text);
-}
-.halt :is(.name, small, .legs) {
+/* One ring goes out when a job has passed. */
+.halt.is-success .platform::after,
+.halt.is-in_progress .platform::after {
+    content: '';
     position: absolute;
-    left: 0;
-    width: 100%;
-    text-align: center;
+    inset: -4px;
+    z-index: -1;
+    border-radius: 50%;
+    background: var(--state);
+    opacity: 0;
+    animation: ripple 900ms calc(var(--column) * 130ms) ease-out;
 }
-.halt .name {
-    bottom: calc(50% + 27px);
+.halt.is-in_progress .platform::after {
+    animation: ripple 2.4s ease-out infinite;
 }
-.halt :is(.name strong, small) {
+.halt.is-in_progress .platform {
+    border-color: transparent;
+    background:
+        linear-gradient(var(--card), var(--card)) padding-box,
+        conic-gradient(var(--state) var(--done), color-mix(in srgb, var(--state) 18%, var(--water)) 0) border-box;
+}
+.halt.is-failure .platform {
+    background: color-mix(in srgb, var(--state) 9%, var(--card));
+    animation:
+        arrive 480ms var(--ease),
+        shake 420ms 480ms;
+}
+.halt:is(.is-queued, .is-skipped, .is-cancelled) .platform {
+    border-color: var(--idle);
+    color: var(--muted);
+}
+.halt.is-skipped .platform {
+    border-style: dashed;
+}
+.halt.is-queued .picture,
+.halt.is-skipped .picture {
+    opacity: 0.6;
+}
+.halt.begin {
+    --spot: 34px;
+    --state: var(--text);
+}
+.halt.begin .platform {
+    background: var(--text);
+    color: var(--water);
+}
+.halt.begin .picture {
+    width: 18px;
+    stroke-width: 2.1;
+}
+.words {
+    display: grid;
+    line-height: 1.3;
+    text-shadow:
+        0 0 3px var(--water),
+        0 0 3px var(--water),
+        0 0 6px var(--water);
+}
+.words :is(strong, small) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.name strong {
-    display: block;
+.words strong {
     font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.015em;
-    line-height: 1.3;
 }
-.halt small {
-    top: calc(50% + 25px);
-    line-height: 1.3;
+.words small {
+    margin-top: 1px;
 }
-.halt.is-failure small {
+.halt:is(.is-failure, .is-held) small {
     color: var(--state);
     font-weight: 500;
 }
-.halt.is-held small {
-    color: var(--warn);
-}
-.halt.begin {
-    width: 168px;
-    margin-left: -84px;
-}
 .legs {
-    top: calc(50% + 27px);
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 3px;
     max-height: 20px;
+    margin-top: 5px;
     overflow: hidden;
 }
 .legs i {
@@ -1279,60 +1364,82 @@ a.halt:hover .platform {
 .legs .is-in_progress {
     animation: wait 1.6s ease-in-out infinite;
 }
-/* Many jobs one above the other: only their names. */
+/* Many jobs one above the other: small stops, and only their names. */
+.tight .halt:not(.begin) {
+    padding-top: calc(var(--spot) / 2 + 2px);
+}
 .tight .halt:not(.begin) :is(small, .legs) {
     display: none;
 }
-.tight .halt:not(.begin) {
-    --spot: 26px;
-    height: 56px;
-    margin-top: -28px;
+.tight .halt strong {
+    font-size: 13px;
 }
-.tight .halt:not(.begin) .name {
-    bottom: calc(50% + 17px);
+.tight .platform {
+    border-width: 3px;
 }
-.tight .halt.is-in_progress .platform {
-    --spot: 30px;
+.tight .halt:not(.begin) .sign {
+    right: -9px;
+    width: 16px;
+    height: 16px;
+    box-shadow: 0 0 0 2px var(--water);
 }
-.tight .halt.is-in_progress .platform i {
-    width: 8px;
-    height: 8px;
+.tight .train {
+    width: 28px;
+    height: 12px;
 }
-/* On a phone the map stands upright. */
+.tight .train i {
+    width: 4px;
+    height: 4px;
+}
+/* On a phone the map stands upright, with the words beside the stops. */
 .upright {
-    padding: 16px 20px;
+    padding: 14px 16px;
 }
 .upright .canvas {
     width: 100% !important;
 }
-.upright .halt,
-.upright .halt.begin {
-    --spot: 28px;
-    --mid: 20px;
-    width: calc(100% - var(--x) + 20px);
-    height: 48px;
-    margin: -24px 0 0 -20px;
-}
-.upright .halt.is-in_progress .platform {
-    --spot: 34px;
-}
-.upright .halt.is-in_progress .platform::before {
-    inset: 5px;
-}
-.upright .halt :is(.name, small, .legs) {
-    left: calc(var(--label) - var(--x) + 20px);
-    width: calc(100% - var(--label) + var(--x) - 20px);
+.upright .halt {
+    display: grid;
+    align-content: center;
+    width: calc(100% - var(--x) + 26px);
+    height: 52px;
+    margin: -26px 0 0 -26px;
+    padding: 0 0 0 calc(var(--label) - var(--x) + 26px);
     text-align: left;
 }
-.upright .halt .name {
-    bottom: calc(50% - 1px);
+.upright .platform {
+    top: 50%;
+    left: 26px;
+    margin-top: calc(var(--spot) / -2);
+    border-width: 3px;
 }
-.upright .halt small {
-    top: calc(50% + 2px);
+.upright .sign {
+    width: 17px;
+    height: 17px;
+    right: -7px;
+    bottom: -5px;
+    box-shadow: 0 0 0 2px var(--water);
 }
-.upright .halt .legs {
-    top: calc(50% + 6px);
+.dots .platform > svg {
+    display: none;
+}
+.dots .halt:is(.is-success, .is-failure, .is-held) .platform {
+    background: var(--state);
+}
+.upright .legs {
     justify-content: flex-start;
+}
+.upright .train {
+    width: 26px;
+    height: 13px;
+    gap: 2px;
+}
+.upright .train i {
+    width: 4px;
+    height: 4px;
+}
+.upright .lines {
+    animation-name: lay-down;
 }
 
 /* What went wrong: the words stay in sight while the log goes by */
@@ -2277,8 +2384,67 @@ dialog footer {
     }
 }
 @keyframes ride {
+    from {
+        stroke-dashoffset: 22;
+    }
+    80% {
+        opacity: 1;
+    }
     to {
-        stroke-dashoffset: -14;
+        stroke-dashoffset: calc(var(--done) * -1);
+        opacity: 0;
+    }
+}
+@keyframes lay {
+    from {
+        clip-path: inset(-20px 100% -20px -20px);
+    }
+    to {
+        clip-path: inset(-20px);
+    }
+}
+@keyframes lay-down {
+    from {
+        clip-path: inset(-20px -20px 100%);
+    }
+    to {
+        clip-path: inset(-20px);
+    }
+}
+@keyframes appear {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}
+/* Not `scale`: that would also shrink the way along the track. */
+@keyframes depart {
+    from {
+        opacity: 0;
+        transform: scale(0.4);
+    }
+}
+@keyframes glow {
+    50% {
+        opacity: 0.45;
+    }
+}
+@keyframes ripple {
+    from {
+        opacity: 0.32;
+        scale: 1;
+    }
+    to {
+        opacity: 0;
+        scale: 1.75;
+    }
+}
+@keyframes grow {
+    from {
+        clip-path: inset(0 100% 0 0);
+    }
+    to {
+        clip-path: inset(0);
     }
 }
 @keyframes arrive {
