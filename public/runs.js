@@ -1,10 +1,11 @@
 import { choice } from './choice.js';
+import { computer } from './computer.js';
 import { h } from './dom.js';
-import { band } from './band.js';
+import { band, fieldOf } from './band.js';
 import { graph, triggerOf } from './graph.js';
 import { icon, stateOf, words } from './icons.js';
-import { detail, list, plural, sayComputer, verdict } from './say.js';
-import { ago, size, spent } from './time.js';
+import { detail, list, plural, verdict } from './say.js';
+import { ago, spent } from './time.js';
 import { EXAMPLE_LASTS, exampleAt } from './states.js';
 import { print, tracks } from './tracks.js';
 
@@ -20,13 +21,19 @@ const meta = (run) => [run.workflow, run.pull ? `pull request ${run.pull}` : run
 const heading = (run) => h('h2', {}, h('a', { href: link(run) }, verdict(run)));
 const about = (run) => [h('strong', {}, run.title), ` ${source(run)}`];
 
-/** The way the jobs go, and when each ran. One job has no way to show. */
-const pictures = (run, width) => [
-    run.jobs.length > 1 ? graph(run, { base: link(run), width }) : null,
-    tracks(run, { base: link(run), limit: 8, isNarrow: width < 640 }),
-];
+/** The way the jobs go, as wide as the page. One job has no way to show. */
+const way = (run, width) => (run.jobs.length > 1 ? graph(run, { base: link(run), width }) : null);
 
-function live(run, lastLine, width, { onCancel }) {
+/** When each job ran, and the last line of a run that goes on. */
+const times = (run, lastLine, isNarrow) =>
+    h(
+        'div',
+        { class: 'times', 'data-field': fieldOf(run), 'data-key': `times-${run.number}` },
+        tracks(run, { base: link(run), limit: 8, isNarrow }),
+        run.status === 'in_progress' ? h('code', { class: 'tail', 'data-key': 'tail', 'aria-hidden': 'true' }, lastLine ?? 'Getting ready') : null,
+    );
+
+function live(run, width, below, { onCancel }) {
     const done = run.jobs.filter(({ status }) => status === 'completed').length;
 
     return band(
@@ -38,8 +45,8 @@ function live(run, lastLine, width, { onCancel }) {
             note: `${done} of ${plural(run.jobs.length, 'job')} done`,
             actions: h('button', { class: 'button', type: 'button', onclick: () => onCancel(run) }, run.cancelling ? 'Stopping' : 'Cancel run'),
         },
-        pictures(run, width),
-        h('code', { class: 'tail', 'data-key': 'tail', 'aria-hidden': 'true' }, lastLine ?? 'Getting ready'),
+        way(run, width),
+        below,
     );
 }
 
@@ -69,7 +76,7 @@ function idle(last, width, { onRerun }) {
             note: ago(last.completedAt),
             actions: h('button', { class: 'button', type: 'button', onclick: () => onRerun(last, false) }, 'Run again'),
         },
-        pictures(last, width),
+        way(last, width),
     );
 }
 
@@ -134,85 +141,6 @@ function queue(runs, machine, { onFirst, onCancel, onPause }) {
     );
 }
 
-const heats = ['Cool', 'Warm', 'Hot', 'Very hot', 'Too hot'];
-
-/** The last minutes as a line. */
-function curve(values) {
-    const all = values.length > 1 ? values : [values[0] ?? 0, values[0] ?? 0];
-    const points = all.map((value, index) => `${((index / (all.length - 1)) * 100).toFixed(1)} ${(27 - Math.min(1, Math.max(0, value)) * 25).toFixed(1)}`);
-
-    return h(
-        'svg',
-        { class: 'curve', viewBox: '0 0 100 28', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
-        h('path', { class: 'under', d: `M0 28L${points.join('L')}L100 28Z` }),
-        h('path', { class: 'over', d: `M${points.join('L')}` }),
-    );
-}
-
-const gauge = (name, value, note, level, picture) =>
-    h('div', { class: `gauge is-${level}`, 'data-key': name }, h('dt', {}, name), h('dd', {}, value, note ? h('small', {}, note) : null), picture);
-
-/** How the computer is doing, and how much of it may be used. */
-function computer(machine, samples, { onBudget }) {
-    if (!machine) {
-        return null;
-    }
-
-    const { docker, host, budget, cpus } = machine;
-    const used = 1 - docker.memoryFree / docker.memoryTotal;
-    const level = (part) => (part > 0.9 ? 'bad' : part > 0.75 ? 'warn' : 'good');
-    const steps = [1, 2, 3, 4, 'auto'];
-    const of = (read) => curve(samples.map(read));
-
-    return h(
-        'section',
-        { class: 'computer', 'aria-label': 'This computer', 'data-key': 'computer' },
-        h(
-            'details',
-            { 'data-key': 'numbers' },
-            h('summary', {}, h('strong', {}, sayComputer(machine)), h('span', { class: 'open-word' }, 'Numbers')),
-        h(
-            'dl',
-            {},
-            gauge(
-                'Heat',
-                host ? heats[host.heat] : 'Not known',
-                host?.onBattery ? 'on battery' : null,
-                host?.heat >= 2 ? 'bad' : host?.heat ? 'warn' : 'good',
-                h('span', { class: 'steps', 'aria-hidden': 'true' }, heats.map((_, index) => h('i', { class: host && index <= host.heat ? 'on' : null }))),
-            ),
-            host &&
-                gauge(
-                    'Memory',
-                    `${Math.round(host.memoryFree * 100)}%`,
-                    host.pressure >= 4 ? 'almost full' : host.pressure >= 2 ? 'short' : 'free',
-                    host.pressure >= 4 ? 'bad' : host.pressure >= 2 ? 'warn' : level(1 - host.memoryFree),
-                    of((one) => (one.host ? 1 - one.host.memoryFree : 0)),
-                ),
-            gauge('Docker memory', size(docker.memoryFree), 'free', level(used), of((one) => 1 - one.docker.memoryFree / one.docker.memoryTotal)),
-            gauge(
-                'Processors',
-                docker.busy === null ? cpus : `${Math.round(docker.busy * 100)}%`,
-                docker.busy === null ? 'in all' : `of ${cpus}`,
-                level(docker.busy ?? 0),
-                of((one) => one.docker.busy ?? 0),
-            ),
-        ),
-        ),
-        h(
-            'fieldset',
-            { class: 'budget' },
-            h('legend', {}, 'Jobs at once, at most'),
-            choice({
-                name: 'Jobs at once, at most',
-                options: Object.fromEntries([...steps, ...(steps.includes(budget.jobs) ? [] : [budget.jobs])].map((jobs) => [jobs, jobs === 'auto' ? 'Auto' : String(jobs)])),
-                value: budget.jobs,
-                onChange: (jobs) => onBudget(jobs === 'auto' ? jobs : Number(jobs)),
-            }),
-        ),
-    );
-}
-
 const reports = { sent: ['On GitHub', 'good'], failed: ['Not reported', 'bad'] };
 
 const reportMark = (run) => {
@@ -238,7 +166,7 @@ function row(run) {
 
 const filters = { all: 'All', failure: 'Failed', success: 'Passed' };
 
-export function runsPage({ runs, machine, samples, lastLines, filter, search, width, actions }) {
+export function runsPage({ runs, machine, samples, lastLines, filter, search, width, beside, actions }) {
     const active = runs.filter(({ status }) => status === 'in_progress');
     const waiting = runs
         .filter(({ status }) => status === 'queued')
@@ -251,16 +179,21 @@ export function runsPage({ runs, machine, samples, lastLines, filter, search, wi
             `${run.title} ${run.branch} ${run.workflow} ${run.headSha}`.toLowerCase().includes(wanted),
     );
 
+    // The run nearest to the columns has its times in them. With more runs at once, the ones above keep theirs.
+    const nearest = active.at(-1) ?? past[0];
+    const running = active.flatMap(({ jobs }) => jobs).filter(({ status }) => status === 'in_progress').length;
+
     return h(
         'div',
         { 'data-key': 'runs' },
         h('h1', { class: 'unseen' }, 'Runs'),
-        active.length ? active.map((run) => live(run, lastLines.get(run.number), width, actions)) : idle(past[0], width, actions),
-        computer(machine, samples, actions),
+        active.length ? active.map((run) => live(run, width, run === nearest ? null : times(run, lastLines.get(run.number), width < 640), actions)) : idle(past[0], width, actions),
         h(
             'div',
             { class: 'page board', 'data-key': 'board' },
-        h(
+            nearest ? times(nearest, lastLines.get(nearest.number), width - beside < 640) : null,
+            h('div', { class: 'beside', 'data-key': 'beside' }, computer(machine, samples, running, actions), queue(waiting, machine, actions)),
+            h(
             'section',
             { class: 'history' },
             h(
@@ -279,8 +212,7 @@ export function runsPage({ runs, machine, samples, lastLines, filter, search, wi
             shown.length
                 ? h('ul', { class: 'rows' }, shown.slice(0, 100).map(row))
                 : h('p', { class: 'none' }, past.length ? 'No run matches. Try another word, or choose All.' : 'Runs that have ended are listed here.'),
-        ),
-            queue(waiting, machine, actions),
+            ),
         ),
     );
 }

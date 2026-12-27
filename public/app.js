@@ -77,7 +77,8 @@ const actions = {
             await navigator.clipboard.writeText(text);
             say(done);
         }),
-    onBudget: (jobs) => doing(() => post('settings', { jobs })),
+    onBudget: (given) => doing(() => post('settings', given)),
+    onSettings: () => document.querySelector('#settings').click(),
     onToggle: ({ target }) => target.open && fillLog(target),
     onFind({ target }) {
         look.find = target.value.trim();
@@ -156,6 +157,8 @@ function view() {
             filter,
             search,
             width,
+            // What the column at the side takes, where there is one.
+            beside: main.querySelector('.beside')?.offsetWidth < width ? main.querySelector('.beside').offsetWidth : 0,
             actions,
         });
     }
