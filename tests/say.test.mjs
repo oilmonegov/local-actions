@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { detail, explain, lastWord, left, list, sayComputer, sayStep, verdict } from '../public/say.js';
+import { detail, explain, lastWord, left, list, sayComputer, sayStep, verdict, progressOf } from '../public/say.js';
 
 const NOW = 100_000;
 const job = (name, state, more = {}) => ({
@@ -85,4 +85,14 @@ test('a tool may say it in its own words, and good news is never taken for bad',
     assert.equal(lastWord(['ok', 'All done, 0 errors', '│ x │ failed │ ', '└───┘ failed']), null);
     assert.equal(lastWord(['x'.repeat(200) + ' failed']), null);
     assert.match(explain(['Bind for 0.0.0.0:3306 failed: port is already allocated']).what, /port/);
+});
+
+test('how far a run is goes by the times before, and is never full while it runs', () => {
+    const job = (id, more) => ({ id, name: id, needs: [], status: 'in_progress', conclusion: null, startedAt: 0, completedAt: null, ...more });
+    const going = { status: 'in_progress', startedAt: 0, jobs: [job('a')], typical: { a: 100_000 } };
+
+    assert.equal(progressOf(going, 25_000), 0.25);
+    assert.equal(progressOf(going, 900_000), 0.97);
+    assert.equal(progressOf({ ...going, typical: {}, jobs: [job('a'), job('b', { status: 'completed', conclusion: 'success', completedAt: 5 })] }, 10), 0.5);
+    assert.equal(progressOf({ ...going, status: 'completed' }), 1);
 });

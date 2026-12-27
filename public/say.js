@@ -61,6 +61,19 @@ export function sayStep({ name }) {
     return `Running ${run.split('\n')[0]}`;
 }
 
+/** How far a run is, as a part of one: from the times before, or else from the jobs that are done. */
+export function progressOf(run, now = Date.now()) {
+    if (run.status !== 'in_progress' || !run.startedAt || !run.jobs.length) {
+        return run.status === 'completed' ? 1 : 0;
+    }
+
+    const { from, jobs } = scheduleOf(run, now);
+    const isKnown = jobs.every(({ job, ghost }) => job.status === 'completed' || ghost);
+    const last = Math.max(now, ...jobs.map(({ ghost }) => ghost?.[1] ?? 0));
+
+    return Math.min(0.97, isKnown && last > from ? (now - from) / (last - from) : jobs.filter(({ job }) => job.status === 'completed').length / jobs.length);
+}
+
 /** What a job is doing now, or how it ended. */
 export function sayJob(job) {
     const state = stateOf(job);

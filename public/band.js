@@ -1,5 +1,6 @@
 import { h } from './dom.js';
 import { icon, stateOf } from './icons.js';
+import { progressOf, verdict } from './say.js';
 import { spent } from './time.js';
 
 /* The top of the screen. It is filled with the colour of the state, so that it can be read from across the room. */
@@ -43,3 +44,12 @@ export function band(run, { title, about, more = null, note, actions, isSmall = 
         ...children,
     );
 }
+
+/** The same in one line, for the bar at the top once the band has scrolled away. */
+export const dock = (run) => [
+    icon(fieldOf(run), 18),
+    h('strong', {}, verdict(run)),
+    h('span', { class: 'what' }, run.title),
+    h('span', { class: 'time' }, spent(run)),
+    h('i', { class: 'progress', 'aria-hidden': 'true', style: `--done:${(progressOf(run) * 100).toFixed(1)}%` }),
+];

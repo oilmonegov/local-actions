@@ -1,10 +1,12 @@
 import { h } from './dom.js';
 import { band } from './band.js';
-import { graph, progressOf, triggerOf } from './graph.js';
+import { graph, triggerOf } from './graph.js';
 import { icon, stateOf } from './icons.js';
 import { source } from './runs.js';
-import { detail, explain, lastWord, list, problemText, sayJob, verdict } from './say.js';
-import { readColours, readLine } from './log.js';
+import { detail, explain, lastWord, list, problemText, sayJob, sayStep, verdict } from './say.js';
+import { plainOf, readBlocks } from './blocks.js';
+import { readLine } from './log.js';
+import { drawBlock } from './parts.js';
 import { size, spent } from './time.js';
 import { tracks } from './tracks.js';
 
@@ -39,11 +41,6 @@ function head(run, machine, { onCancel, onRerun, onReport }, isSmall, ...childre
     );
 }
 
-const coloured = (text) =>
-    readColours(text).map(({ text: part, classes }) => (classes ? h('span', { class: classes }, part) : part));
-
-const isShown = ({ kind }) => !['group', 'endgroup', 'debug'].includes(kind);
-
 /** What went wrong, in words where we know them, how to try it, and the end of the log as it was written. */
 function evidence(run, tails, base, { onCopy }) {
     const job = run.jobs.find(({ conclusion }) => conclusion === 'failure');
@@ -56,8 +53,14 @@ function evidence(run, tails, base, { onCopy }) {
     const lines = tails.get(`${run.number}/${job.id}/${step.key}`);
     const cause = lines ? explain(lines) : null;
     const said = run.annotations.find((one) => one.level === 'error' && one.job === job.id)?.message;
-    const read = lines?.map(({ text }) => readLine(text)).filter(isShown);
-    const plain = (read ?? []).map(({ text }) => readColours(text).map((part) => part.text).join(''));
+    const plain = (lines ?? [])
+        .map(({ text }) => readLine(text))
+        .filter(({ kind }) => !['group', 'endgroup', 'debug'].includes(kind))
+        .map(({ text }) => plainOf(text));
+    const { blocks } = readBlocks(lines ?? []);
+    // What was expected says more than any sentence.
+    const compared = cause ? null : blocks.findLast(({ kind }) => kind === 'comparison');
+    const rest = blocks.filter((block) => block !== compared);
     const command = step.command?.trim();
     const commandLines = command?.split('\n').filter((line) => line.trim()) ?? [];
 
@@ -65,31 +68,37 @@ function evidence(run, tails, base, { onCopy }) {
         'section',
         { class: 'evidence', 'data-key': 'evidence' },
         h(
-            'header',
-            {},
+            'div',
+            { class: 'why' },
             h('h2', {}, 'What went wrong'),
-            h('button', { class: 'button', type: 'button', onclick: () => onCopy(problemText(run, job, step, plain), 'Copied. Paste it to a colleague or an assistant.') }, 'Copy the problem'),
-            h('a', { class: 'button', href: `${base}/jobs/${encodeURIComponent(job.id)}` }, 'Whole log'),
+            h('p', { class: 'cause' }, cause?.what ?? said ?? lastWord(plain) ?? `“${step.name}” ended with an error.`),
+            cause ? h('p', {}, cause.todo) : null,
+            compared ? drawBlock(compared) : null,
+            command && !cause
+                ? h(
+                      'div',
+                      { class: 'try' },
+                      h('p', {}, 'Try it yourself'),
+                      h(
+                          'div',
+                          { class: 'prompt' },
+                          h('code', { title: command }, commandLines.at(-1)),
+                          h('button', { class: 'button small', type: 'button', onclick: () => onCopy(command, 'Copied the command.') }, commandLines.length > 1 ? `Copy all ${commandLines.length} lines` : 'Copy'),
+                      ),
+                  )
+                : null,
+            h(
+                'div',
+                { class: 'then' },
+                h('button', { class: 'button primary', type: 'button', onclick: () => onCopy(problemText(run, job, step, plain), 'Copied. Paste it to a colleague or an assistant.') }, 'Copy the problem'),
+                h('a', { class: 'button', href: `${base}/jobs/${encodeURIComponent(job.id)}` }, 'Whole log'),
+            ),
         ),
         h(
             'div',
-            { class: 'why' },
-            h('p', { class: 'cause' }, cause?.what ?? said ?? lastWord(plain) ?? `“${step.name}” ended with an error.`),
-            cause ? h('p', {}, cause.todo) : null,
-            command && !cause
-                ? h(
-                      'p',
-                      { class: 'try' },
-                      h('span', {}, 'Try it yourself:'),
-                      h('code', { title: command }, commandLines.at(-1)),
-                      h('button', { class: 'button small', type: 'button', onclick: () => onCopy(command, 'Copied the command.') }, commandLines.length > 1 ? `Copy all ${commandLines.length} lines` : 'Copy'),
-                  )
-                : null,
-        ),
-        h(
-            'pre',
-            { tabindex: '0', 'aria-label': 'The end of its log' },
-            read ? read.map(({ kind, text }) => h('span', { class: `is-${kind}` }, coloured(text), '\n')) : 'Reading the log',
+            { class: 'end-of-log', tabindex: '0', role: 'region', 'aria-label': 'The end of its log' },
+            h('p', { class: 'hint' }, `The end of “${step.name}”`),
+            h('div', { class: 'blocks' }, lines ? rest.map((block, index) => h('div', { 'data-key': index }, drawBlock(block, { onCopy }))) : h('p', { class: 'none' }, 'Reading the log')),
         ),
     );
 }
@@ -197,21 +206,67 @@ export function runPage({ run, machine, tails, width, actions }) {
     );
 }
 
-export function jobPage({ run, job, machine, actions }) {
+/** The steps side by side, each as wide as the time it took: it shows at a glance where the time went. */
+function strip(job, onStep) {
+    const shown = job.steps.filter(({ startedAt, conclusion }) => startedAt && conclusion !== 'skipped');
+    const long = ({ startedAt, completedAt }) => Math.max(0, (completedAt ?? Date.now()) - startedAt);
+    const whole = Math.max(1, shown.reduce((sum, step) => sum + long(step), 0));
+
+    return h(
+        'div',
+        { class: 'strip', role: 'group', 'aria-label': 'Go to a step', 'data-key': 'strip' },
+        shown.map((step) =>
+            h(
+                'button',
+                {
+                    type: 'button',
+                    class: `is-${stateOf(step)}`,
+                    'data-key': step.key,
+                    style: `flex-grow:${Math.max(2, (long(step) / whole) * 100).toFixed(1)}`,
+                    title: `${step.name}: ${spent(step)}`,
+                    'aria-label': `${step.name}, ${spent(step)}`,
+                    onclick: () => onStep(step.key),
+                },
+                h('span', {}, sayStep(step)),
+            ),
+        ),
+    );
+}
+
+const looks = { read: 'Easy to read', raw: 'As written' };
+
+function step(run, one, onToggle) {
+    const words = sayStep(one);
+
+    return h(
+        'details',
+        { class: `step is-${stateOf(one)}`, 'data-key': one.key, 'data-step': one.key, ontoggle: onToggle },
+        h(
+            'summary',
+            {},
+            icon(stateOf(one), 18),
+            h('span', { class: 'text' }, h('strong', {}, words), words.replace(/^Running /, 'Run ') === one.name ? null : h('small', {}, one.name)),
+            h('span', { class: 'time' }, spent(one)),
+        ),
+        h('div', { class: 'log', 'data-own': true, role: 'log', 'aria-label': `Log of ${one.name}`, 'aria-live': 'off' }),
+    );
+}
+
+export function jobPage({ run, job, machine, look, actions }) {
     const base = `#/runs/${run.number}`;
     const state = stateOf(job);
 
     return h(
         'div',
-        { class: 'run', 'data-key': `run-${run.number}` },
+        { class: 'run fill', 'data-key': `run-${run.number}` },
         head(run, machine, actions, true),
         h(
             'div',
-            { class: 'page split', 'data-key': 'split' },
+            { class: 'split', 'data-key': 'split' },
             h(
                 'nav',
                 { class: 'side', 'aria-label': 'This run' },
-                h('a', { href: base }, 'All jobs'),
+                h('a', { href: base, class: 'back' }, '← All jobs'),
                 run.jobs.map((one) =>
                     h(
                         'a',
@@ -220,7 +275,7 @@ export function jobPage({ run, job, machine, actions }) {
                             href: `${base}/jobs/${encodeURIComponent(one.id)}`,
                             'aria-current': one.id === job.id ? 'page' : null,
                         },
-                        icon(stateOf(one), 16),
+                        icon(stateOf(one), 18),
                         h('span', { class: 'text' }, one.name),
                         h('span', { class: 'time' }, spent(one)),
                     ),
@@ -228,43 +283,29 @@ export function jobPage({ run, job, machine, actions }) {
             ),
             h(
                 'section',
-                { class: 'console', 'data-key': `job-${job.id}` },
+                { class: `console is-${state}`, 'data-key': `job-${job.id}` },
                 h(
                     'header',
                     {},
-                    h('h2', {}, job.name),
                     h(
-                        'p',
-                        {},
-                        [sayJob(job), spent(job), job.peakMemory ? `${size(job.peakMemory)} of memory at most` : null]
-                            .filter(Boolean)
-                            .join(' · '),
+                        'div',
+                        { class: 'text' },
+                        h('h2', {}, job.name),
+                        h('p', {}, [sayJob(job), spent(job), job.peakMemory ? `${size(job.peakMemory)} of memory at most` : null].filter(Boolean).join(' · ')),
                     ),
-                    h('i', {
-                        class: `bar is-${state}`,
-                        'aria-hidden': 'true',
-                        style: `--done:${progressOf(job, run.typical).toFixed(1)}%`,
-                    }),
-                ),
-                job.steps.map((step) =>
+                    h('input', { type: 'search', class: 'field', placeholder: 'Find in this log', 'aria-label': 'Find in the open steps', oninput: actions.onFind }),
                     h(
-                        'details',
-                        {
-                            class: `step is-${stateOf(step)}`,
-                            'data-key': step.key,
-                            'data-step': step.key,
-                            ontoggle: actions.onToggle,
-                        },
-                        h(
-                            'summary',
-                            {},
-                            icon(stateOf(step), 16),
-                            h('span', { class: 'text' }, step.name),
-                            h('span', { class: 'time' }, spent(step)),
+                        'div',
+                        { class: 'choice', role: 'group', 'aria-label': 'Show the log' },
+                        Object.entries(looks).map(([name, words]) =>
+                            h('button', { type: 'button', 'data-key': name, 'aria-pressed': String((name === 'raw') === look.raw), onclick: () => actions.onRaw(name === 'raw') }, words),
                         ),
-                        h('div', { class: 'log', 'data-own': true, tabindex: '0', role: 'log', 'aria-label': `Log of ${step.name}`, 'aria-live': 'off' }),
                     ),
+                    h('button', { class: 'button', type: 'button', onclick: actions.onCopyLog }, 'Copy log'),
                 ),
+                strip(job, actions.onStep),
+                h('div', { class: 'pane', 'data-key': 'pane', tabindex: '0', role: 'region', 'aria-label': `Steps of ${job.name}`, onscroll: actions.onPane }, job.steps.map((one) => step(run, one, actions.onToggle))),
+                h('button', { class: 'button primary newest', type: 'button', 'data-key': 'newest', onclick: actions.onNewest }, '↓ Newest'),
             ),
         ),
     );

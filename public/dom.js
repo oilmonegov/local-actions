@@ -65,6 +65,8 @@ export function morph(now, next) {
     now.ontoggle = next.ontoggle;
     now.onchange = next.onchange;
     now.oninput = next.oninput;
+    now.onkeydown = next.onkeydown;
+    now.onscroll = next.onscroll;
 
     if (!now.hasAttribute('data-own')) {
         morphChildren(now, [...next.childNodes]);

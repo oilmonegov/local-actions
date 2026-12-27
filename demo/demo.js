@@ -30,17 +30,19 @@
         job('browser', 'Browser tests', ['lint', 'types']),
         job('build', 'Build', ['test', 'browser']),
     ].map((one) => (one.id.startsWith('test.') ? { ...one, jobId: 'test' } : one));
+    /** Where each step begins, as a part of its job. */
+    const cuts = [0, 0.1, 0.16, 0.36, 0.95, 1];
     const end = (jobs, from, times) =>
         jobs.map((one) => {
             const [conclusion, begin, length, memory] = times[one.id];
             let at = from + begin * 1000;
-            const each = (length * 1000) / 5;
 
             return {
                 ...one, status: 'completed', conclusion, peakMemory: memory ? memory * 1024 ** 2 : null,
                 startedAt: at, completedAt: at + length * 1000,
                 steps: one.steps.map((s, index) => {
                     const result = conclusion === 'failure' ? (index < 3 ? 'success' : index === 3 ? 'failure' : 'skipped') : conclusion;
+                    const each = length * 1000 * (cuts[index + 1] - cuts[index]);
                     const done = { ...s, lines: 9, status: 'completed', conclusion: result, startedAt: at, completedAt: at + each };
                     at += each;
 
@@ -107,7 +109,25 @@
         '      Tests  \u001b[31m1 failed\u001b[39m | \u001b[32m388 passed\u001b[39m (389)',
         '::error file=src/price.test.ts,line=19::expected "€12,50" to be "€12.50"',
     ];
-    const passing = ['::group::Setting up', 'Node 24.4.0', 'npm 11.4.2', '::endgroup::', 'Collecting tests', ...'basket reminders account price search calendar rooms invoices'.split(' ').map((name, index) => `\u001b[32m✓\u001b[39m src/${name}.test.ts \u001b[2m(${index * 3 + 5} tests)\u001b[22m`)];
+    const settingUp = [
+        '⭐ Run Set up job', '🚀  Start image=catthehacker/ubuntu:act-latest', '  🐳  docker pull image=catthehacker/ubuntu:act-latest platform= username= forcePull=false',
+        '  🐳  docker create image=catthehacker/ubuntu:act-latest platform= network="host"', '  🐳  docker run image=catthehacker/ubuntu:act-latest platform= network="host"',
+        "  ☁  git clone 'https://github.com/actions/checkout' # ref=v7", "  ☁  git clone 'https://github.com/actions/setup-node' # ref=v7",
+    ];
+    const gettingCode = ['::group::Getting Git ready', 'git version 2.51.0', 'Added the folder to safe.directory', '::endgroup::', '[command]/usr/bin/git log -1 --format=%H', '4744e36b9c1f0d2a7e85c3'];
+    const installing = [
+        '::group::Environment details', 'node: v24.24.0', 'npm: 11.21.3', '::endgroup::',
+        'npm warn deprecated inflight@1.0.6: this module is not supported', 'added 412 packages, and audited 413 packages in 9s', '', '1 moderate severity vulnerability', '', 'To address all issues, run:', '  npm audit fix --force',
+    ];
+    const subjects = 'basket reminders account price search calendar rooms invoices'.split(' ');
+    const deeds = ['opens', 'saves', 'shows the right total', 'keeps what was typed', 'refuses an empty name', 'works without a mouse', 'survives a reload', 'says what is wrong'];
+    const passing = [
+        'node: v24.24.0', 'npm: 11.21.3', '',
+        ...subjects.flatMap((subject, index) => deeds.map((deed, at) => `\u001b[32m✓\u001b[39m ${subject} ${deed} \u001b[2m(${((index * 37 + at * 91) % 240) + 3}ms)\u001b[22m`)),
+        '', ' Test Files  \u001b[32m8 passed\u001b[39m (8)', '      Tests  \u001b[32m64 passed\u001b[39m (64)', '   Duration  6.41s',
+    ];
+    const closing = ['Cleaning up container for job'];
+    const writtenBy = [settingUp, gettingCode, installing, passing, closing];
     const stream = new EventTarget();
     const send = (name, data) => stream.dispatchEvent(new MessageEvent(name, { data: JSON.stringify(data) }));
     const lines = (texts) => texts.map((text) => ({ time: Date.now(), text }));
@@ -132,10 +152,14 @@
             one.held = heldFrom && passed > heldFrom && part < 0 ? (id === 'browser' ? 'This job needs about 2.3 GB, and Docker has 2.6 GB free.' : 'Seeing what the last job takes first.') : null;
             one.status = part >= 1 ? 'completed' : part >= 0 ? 'in_progress' : 'queued';
             one.conclusion = part >= 1 ? 'success' : null;
+            if (part < 0) {
+                Object.keys(written).filter((key) => key.startsWith(`${id}/`)).forEach((key) => delete written[key]);
+            }
+
             one.startedAt = part >= 0 ? from + begin * 1000 : null;
             one.completedAt = part >= 1 ? from + (begin + length) * 1000 : null;
             one.steps.forEach((s, index) => {
-                const [a, b] = [index / 5, (index + 1) / 5];
+                const [a, b] = [cuts[index], cuts[index + 1]];
                 s.status = part >= b ? 'completed' : part >= a ? 'in_progress' : 'queued';
                 s.conclusion = part >= b ? 'success' : null;
                 s.startedAt = part >= a ? from + (begin + a * length) * 1000 : null;
@@ -146,9 +170,15 @@
             if (running) {
                 const key = `${id}/${running.key}`;
                 const count = (written[key] ??= []).length;
-                const line = lines([passing[count % passing.length]]);
-                written[key].push(...line);
-                send('log', { run: 48, job: id, step: running.key, from: count, lines: line });
+                const text = writtenBy[Number(running.key)];
+                // As many as the time that has passed asks for, so that a step is always written to its end.
+                const part = (Date.now() - running.startedAt) / (length * (cuts[Number(running.key) + 1] - cuts[Number(running.key)]) * 900);
+                const line = lines(text.slice(count, Math.ceil(part * text.length)));
+
+                if (line.length) {
+                    written[key].push(...line);
+                    send('log', { run: 48, job: id, step: running.key, from: count, lines: line });
+                }
             }
         }
 
@@ -169,7 +199,7 @@
             const found = all.find((one) => one.number === Number(number));
             const s = found.jobs.find((j) => j.id === query.get('job')).steps.find((one) => one.key === query.get('step'));
 
-            return { from: 0, lines: number === '48' ? (written[key] ??= []) : lines(s.conclusion === 'failure' ? failing : s.key === '3' ? passing : [`${s.name}: done`]) };
+            return { from: 0, lines: number === '48' ? (written[key] ??= []) : lines(s.conclusion === 'skipped' ? [] : s.conclusion === 'failure' ? failing : writtenBy[Number(s.key)]) };
         }],
         [/^GET choices/, () => ({
             branch: 'feature/change-booking', branches: ['feature/change-booking', 'feature/currency', 'fix/reminder-time', 'main'],
