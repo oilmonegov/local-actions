@@ -28,7 +28,7 @@ With `"all"`, a branch counts when you push it from this computer. The default b
 | `cpuShare`    | `0.6`   | The part of Docker's processors for all jobs, 0.1 to 1  |
 | `memoryShare` | `0.75`  | The part of Docker's memory for all jobs, 0.1 to 1      |
 
-These are the most, not a promise. Fewer jobs go when the computer is hot, short of memory or busy.
+These are the most, not a promise. Fewer jobs go when the computer is hot, short of memory or busy, and the screen says which. macOS warns of little memory early, so its mild warning counts only when less than a quarter is free.
 
 ## The machine for your jobs
 

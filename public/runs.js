@@ -181,7 +181,7 @@ export function runsPage({ runs, machine, samples, lastLines, filter, search, wi
 
     // The run nearest to the columns has its times in them. With more runs at once, the ones above keep theirs.
     const nearest = active.at(-1) ?? past[0];
-    const running = active.flatMap(({ jobs }) => jobs).filter(({ status }) => status === 'in_progress').length;
+    const running = active.flatMap(({ jobs }) => jobs).filter(({ status, held }) => status === 'in_progress' && !held).length;
 
     return h(
         'div',

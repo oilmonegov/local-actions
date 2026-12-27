@@ -76,6 +76,8 @@ test('lists stay short, and the computer is described by what matters most', () 
     assert.equal(list(['a', 'b']), 'a and b');
     const docker = { memoryTotal: 8, memoryFree: 4, busy: 0.2 };
     assert.match(sayComputer({ docker, host: { heat: 0, pressure: 1 } }), /fine, with room/);
+    assert.match(sayComputer({ docker, host: { heat: 0, pressure: 2, isShort: false } }), /fine, with room/);
+    assert.match(sayComputer({ docker, host: { heat: 0, pressure: 2, isShort: true } }), /short of memory/);
     assert.match(sayComputer({ docker, host: { heat: 2, pressure: 4 } }), /hot/);
     assert.match(sayComputer({ docker: { ...docker, memoryFree: 1 }, host: null }), /short of memory/);
 });

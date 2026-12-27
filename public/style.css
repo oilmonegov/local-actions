@@ -978,6 +978,14 @@ details[open] > summary .open-word::after,
 ui-segmented-control [data-slot='segmented-control-item'] {
     flex: 1;
 }
+.holding {
+    color: var(--warn);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+.holding strong {
+    font-weight: 600;
+}
 .computer .range {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
