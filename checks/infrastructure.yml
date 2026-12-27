@@ -1,0 +1,15 @@
+# Reads Dockerfiles, Kubernetes, Terraform and other settings for unsafe choices.
+name: Infrastructure
+
+on: [push, pull_request]
+
+jobs:
+    trivy:
+        name: Trivy
+        runs-on: ubuntu-latest
+        container: aquasec/trivy:0.77.0
+        steps:
+            - uses: actions/checkout@v7
+            - name: Read the settings
+              shell: sh
+              run: trivy filesystem --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 --no-progress .

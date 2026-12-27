@@ -1,0 +1,15 @@
+# Looks up every package in the lock files (npm, Composer, pip, Go, Cargo, Maven and more) for known weaknesses.
+name: Dependencies
+
+on: [push, pull_request]
+
+jobs:
+    trivy:
+        name: Trivy
+        runs-on: ubuntu-latest
+        container: aquasec/trivy:0.77.0
+        steps:
+            - uses: actions/checkout@v7
+            - name: Look for known weaknesses
+              shell: sh
+              run: trivy filesystem --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress .

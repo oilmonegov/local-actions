@@ -1,0 +1,29 @@
+# Shows the report of a run that a teammate did with Local Actions as a check on the commit.
+# It checks nothing itself: it takes a few seconds, and never fetches or runs the code.
+name: Local Actions report
+
+on:
+    repository_dispatch:
+        types: [local-actions]
+
+permissions:
+    checks: write
+
+jobs:
+    report:
+        name: Show the report
+        runs-on: ubuntu-latest
+        timeout-minutes: 3
+        steps:
+            - name: Add the check to the commit
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  REPORT: ${{ toJSON(github.event.client_payload) }}
+                  SENDER: ${{ github.event.sender.login }}
+              run: |
+                  jq -r --arg sender "$SENDER" '.summary + "\n\nReported by " + $sender' <<<"$REPORT" >> "$GITHUB_STEP_SUMMARY"
+                  jq --arg sender "$SENDER" '{
+                      name, head_sha, conclusion, started_at, completed_at,
+                      status: "completed",
+                      output: { title: .title, summary: (.summary + "\n\nReported by " + $sender) }
+                  }' <<<"$REPORT" | gh api "repos/$GITHUB_REPOSITORY/check-runs" --input - --silent

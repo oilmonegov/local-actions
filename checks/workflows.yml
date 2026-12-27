@@ -1,0 +1,19 @@
+# Checks the workflow files themselves, and the shell scripts in them.
+name: Workflow files
+
+on: [push, pull_request]
+
+jobs:
+    actionlint:
+        name: actionlint
+        runs-on: ubuntu-latest
+        container:
+            image: rhysd/actionlint:1.7.12
+            options: --user root
+        steps:
+            - uses: actions/checkout@v7
+            - name: Read the workflow files
+              shell: sh
+              run: |
+                  git config --global --add safe.directory '*' 2>/dev/null || true
+                  actionlint -color

@@ -1,0 +1,17 @@
+# Reads the code for mistakes that are known to be dangerous. Knows more than 30 languages.
+name: Static analysis
+
+on: [push, pull_request]
+
+jobs:
+    semgrep:
+        name: Semgrep
+        runs-on: ubuntu-latest
+        container: semgrep/semgrep:1.190.0
+        steps:
+            - uses: actions/checkout@v7
+            - name: Read the code
+              shell: sh
+              run: |
+                  git config --global --add safe.directory '*'
+                  semgrep scan --config p/default --error --metrics off --jobs 2

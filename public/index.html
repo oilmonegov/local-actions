@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Local Actions</title>
+        <link rel="icon" href="icon.svg" />
+        <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="stylesheet" href="style.css" />
+        <script type="module" src="app.js"></script>
+    </head>
+    <body>
+        <a class="skip" href="#main">Skip to the content</a>
+        <header class="top">
+            <a class="brand" href="#/">
+                <img src="icon.svg" alt="" width="26" height="26" />
+                <span>Local Actions</span>
+            </a>
+            <span id="repo" class="repo"></span>
+            <nav aria-label="Main">
+                <a href="#/" data-page="runs">Runs</a>
+                <a href="#/states" data-page="states">States</a>
+            </nav>
+            <button id="settings" class="button quiet" type="button">Settings</button>
+            <button id="theme" class="button quiet square" type="button" aria-label="Change between light and dark"></button>
+            <button id="start" class="button primary" type="button">New run</button>
+        </header>
+        <p id="offline" class="offline" role="status" hidden>The runner is not answering. Trying again.</p>
+        <main id="main" tabindex="-1"></main>
+        <p id="said" class="unseen" role="status"></p>
+        <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    </body>
+</html>

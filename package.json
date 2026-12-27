@@ -1,0 +1,33 @@
+{
+    "name": "local-actions",
+    "version": "0.1.0",
+    "description": "Run a repository's GitHub Actions workflows on your own computer, watch them live, and report the result to the pull request.",
+    "license": "MIT",
+    "type": "module",
+    "bin": {
+        "local-actions": "bin/local-actions.mjs"
+    },
+    "files": [
+        "bin",
+        "lib",
+        "public",
+        "machines",
+        "checks",
+        "templates",
+        "server.mjs",
+        "Dockerfile",
+        ".dockerignore",
+        "THIRD_PARTY_NOTICES.md"
+    ],
+    "scripts": {
+        "test": "node --test tests/*.test.mjs",
+        "demo": "node demo/server.mjs"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "keywords": ["github-actions", "act", "ci", "docker", "local"],
+    "dependencies": {
+        "yaml": "2.8.1"
+    }
+}
