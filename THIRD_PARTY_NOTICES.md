@@ -34,6 +34,10 @@ SOFTWARE.
 
 The fonts of the screen, in `public/fonts/`. Copyright (c) 2023 Vercel, in collaboration with basement.studio. Under the SIL Open Font License 1.1, whose full text is in [public/fonts/OFL.txt](public/fonts/OFL.txt).
 
+## UI SDK
+
+The controls, the progress line, the timeline and the messages of the screen: `@ui-sdk/web` and `@ui-sdk/core` 0.1.0-beta.26, https://github.com/vercel-labs/ui, bundled without changes into `public/ui/ui.js` and `public/ui/ui.css` by `npm run ui`. Under the Apache License 2.0, whose full text is in [public/ui/LICENSE.txt](public/ui/LICENSE.txt).
+
 ## yaml
 
 Reads the workflow files. Installed from npm, not part of this repository.

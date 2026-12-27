@@ -3,7 +3,7 @@ import { icon, stateOf } from './icons.js';
 import { progressOf, verdict } from './say.js';
 import { spent } from './time.js';
 
-/* The top of the screen. It is filled with the colour of the state, so that it can be read from across the room. */
+/* The top of a run: how it goes in one sentence, how far it is, and what can be done about it. */
 
 /** What the screen shows for a run: its state, or "held" when it goes on but nothing in it can move. */
 export function fieldOf(run) {
@@ -16,30 +16,29 @@ export function fieldOf(run) {
     return isStuck ? 'held' : state;
 }
 
-/** "1m 15s", with the units small. */
-const clock = (text) =>
-    h(
-        'strong',
-        { class: 'clock' },
-        text.split(' ').map((part) => h('span', {}, part.slice(0, -1), h('small', {}, part.slice(-1)))),
-    );
-
 export function band(run, { title, about, more = null, note, actions, isSmall = false }, ...children) {
     const field = fieldOf(run);
 
     return h(
         'section',
         { class: `band${isSmall ? ' small' : ''}`, 'data-field': field, 'data-key': `band-${run.number}` },
-        // A new one for each state: it runs over the colour of the state before.
-        h('i', { class: 'flood', 'data-key': `flood-${field}`, 'aria-hidden': 'true' }),
         h(
             'header',
             {},
             h('p', { class: 'about' }, icon(field, 22), h('span', {}, about)),
             title,
             more ? h('p', { class: 'more-words' }, more) : null,
-            spent(run) ? h('p', { class: 'took' }, clock(spent(run)), note ? h('span', {}, note) : null) : null,
-            h('div', { class: 'actions' }, actions),
+            h(
+                'div',
+                { class: 'line-below' },
+                h(
+                    'ui-progress',
+                    { 'aria-label': 'How far this run is', '.value': Math.round(progressOf(run) * 100) },
+                    h('ui-progress-track', {}, h('ui-progress-indicator')),
+                ),
+                spent(run) ? h('p', { class: 'took' }, h('strong', { class: 'clock' }, spent(run)), note ? h('span', {}, note) : null) : null,
+                h('div', { class: 'actions' }, actions),
+            ),
         ),
         ...children,
     );

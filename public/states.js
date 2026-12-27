@@ -38,7 +38,7 @@ export function statesPage(run, width, onPlay) {
                 actions: h('button', { class: 'button', type: 'button', onclick: onPlay }, 'Play again'),
             },
             graph(run, { width }),
-            tracks(run),
+            tracks(run, { isNarrow: width < 640 }),
         ),
     );
 }

@@ -7,6 +7,7 @@
         <title>Local Actions</title>
         <link rel="icon" href="icon.svg" />
         <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="stylesheet" href="ui/ui.css" />
         <link rel="stylesheet" href="style.css" />
         <script type="module" src="app.js"></script>
     </head>
@@ -30,6 +31,9 @@
         <p id="offline" class="offline" role="status" hidden>The runner is not answering. Trying again.</p>
         <main id="main" tabindex="-1"></main>
         <p id="said" class="unseen" role="status"></p>
+        <ui-toast-region aria-label="Messages">
+            <template><ui-toast><ui-toast-title></ui-toast-title></ui-toast></template>
+        </ui-toast-region>
         <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
     </body>
 </html>

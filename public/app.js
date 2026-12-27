@@ -3,6 +3,7 @@ import { addLines, forget, isKnown, lookAgain, openLog, scrollerOf, toEnd } from
 import { openSettings, openStart } from './dialogs.js';
 import { h, morphChildren } from './dom.js';
 import { plainOf } from './blocks.js';
+import { createToaster } from './ui/ui.js';
 import { jobPage, runPage } from './run.js';
 import { runsPage } from './runs.js';
 import { verdict } from './say.js';
@@ -48,16 +49,12 @@ async function ask(path, options) {
 const post = (path, data = {}) => ask(path, { method: 'POST', body: JSON.stringify(data) });
 
 /** For buttons: what went wrong is said, on the screen and aloud. */
-const doing = (task) => task().catch((error) => say(error.message));
+const doing = (task) => task().catch((error) => toast.error(error.message));
 
-let hiding;
+const toast = createToaster();
+document.querySelector('ui-toast-region').toaster = toast;
 
-function say(text) {
-    said.textContent = text;
-    said.classList.remove('unseen');
-    clearTimeout(hiding);
-    hiding = setTimeout(() => said.classList.add('unseen'), 6_000);
-}
+const say = (text) => toast(text);
 
 function route() {
     const [, page, number, , job] = location.hash.split('/');
@@ -136,8 +133,8 @@ function empty(text) {
 
 function view() {
     const { page, number, job: id } = route();
-    // Without the space on both sides.
-    const width = main.clientWidth - 80;
+    // Without the space on both sides, and that inside the map.
+    const width = main.clientWidth - 2 * (parseFloat(getComputedStyle(probe).paddingLeft) || 0) - 2 * MAP;
 
     if (page === 'states') {
         return statesPage(exampleAt(exampleStart), width, () => {
@@ -158,6 +155,7 @@ function view() {
             lastLines,
             filter,
             search,
+            width,
             actions,
         });
     }
@@ -312,6 +310,7 @@ function fillLog(details) {
 }
 
 const BAR = 56;
+const MAP = 20;
 
 /** On the page of a job the log has the screen: reading on in it folds the summary into the bar at the top. */
 function foldBy(pane) {

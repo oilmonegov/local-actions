@@ -45,4 +45,12 @@ Each has its own container, queue and budget. They do not count each other's job
 
 ## Colour
 
-A state only says its hue. One recipe at the top of `public/style.css` makes the rest: a pale ground, ink of the same hue, and the colour itself. To add or change a state, change its hue there, and nothing else.
+The screen is black on white, or white on black. Colour is only for the state of something: green passed, red failed, amber is held back. What goes on now has the ink of the page. The names are at the top of `public/style.css`.
+
+## The map and the timeline
+
+`public/graph.js` draws the jobs as a route map: every job is a stop, and a line runs to each job that waits for it. `routesOf` counts where everything goes, and has tests. `public/tracks.js` draws when each job ran, and when the rest will probably run.
+
+## UI SDK
+
+The controls, the timeline and the messages are web components of [UI SDK](https://ui-sdk.dev). They are in `public/ui/`, so nothing is fetched while you use the screen and nobody has to build anything. To add a part or take a new version, change `public/ui/entry.js` or `package.json`, then run `npm install` and `npm run ui`.

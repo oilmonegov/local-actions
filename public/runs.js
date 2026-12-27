@@ -1,6 +1,7 @@
+import { choice } from './choice.js';
 import { h } from './dom.js';
 import { band } from './band.js';
-import { triggerOf } from './graph.js';
+import { graph, triggerOf } from './graph.js';
 import { icon, stateOf, words } from './icons.js';
 import { detail, list, plural, sayComputer, verdict } from './say.js';
 import { ago, size, spent } from './time.js';
@@ -13,12 +14,18 @@ const link = (run) => `#/runs/${run.number}`;
 /** Where a run comes from, for a reader: a pull request goes before a branch. */
 export const source = (run) => (run.pull ? `in pull request ${run.pull}` : `on ${run.branch}`);
 
-const meta = (run) => [run.workflow, run.pull ? `pull request ${run.pull}` : triggerOf(run).toLowerCase(), run.partial ? 'some jobs' : null].filter(Boolean).join(' · ');
+const meta = (run) => [run.workflow, run.pull ? `pull request ${run.pull}` : run.branch, run.partial ? 'some jobs' : null].filter(Boolean).join(' · ');
 
 const heading = (run) => h('h2', {}, h('a', { href: link(run) }, verdict(run)));
 const about = (run) => [h('strong', {}, run.title), ` ${source(run)}`];
 
-function live(run, lastLine, { onCancel }) {
+/** The way the jobs go, and when each ran. One job has no way to show. */
+const pictures = (run, width) => [
+    run.jobs.length > 1 ? graph(run, { base: link(run), width }) : null,
+    tracks(run, { base: link(run), limit: 8, isNarrow: width < 640 }),
+];
+
+function live(run, lastLine, width, { onCancel }) {
     const done = run.jobs.filter(({ status }) => status === 'completed').length;
 
     return band(
@@ -30,13 +37,13 @@ function live(run, lastLine, { onCancel }) {
             note: `${done} of ${plural(run.jobs.length, 'job')} done`,
             actions: h('button', { class: 'button', type: 'button', onclick: () => onCancel(run) }, run.cancelling ? 'Stopping' : 'Cancel run'),
         },
-        tracks(run, { base: link(run), limit: 8 }),
+        pictures(run, width),
         h('code', { class: 'tail', 'data-key': 'tail', 'aria-hidden': 'true' }, lastLine ?? 'Getting ready'),
     );
 }
 
 /** Nothing runs: the end of the last run stays on the screen. */
-function idle(last, { onRerun }) {
+function idle(last, width, { onRerun }) {
     if (!last) {
         return h(
             'section',
@@ -59,7 +66,7 @@ function idle(last, { onRerun }) {
             note: ago(last.completedAt),
             actions: h('button', { class: 'button', type: 'button', onclick: () => onRerun(last, false) }, 'Run again'),
         },
-        tracks(last, { base: link(last), limit: 8 }),
+        pictures(last, width),
     );
 }
 
@@ -193,22 +200,12 @@ function computer(machine, samples, { onBudget }) {
             'fieldset',
             { class: 'budget' },
             h('legend', {}, 'Jobs at once, at most'),
-            h(
-                'div',
-                { class: 'choice' },
-                [...steps, ...(steps.includes(budget.jobs) ? [] : [budget.jobs])].map((jobs) =>
-                    h(
-                        'button',
-                        {
-                            type: 'button',
-                            'data-key': jobs,
-                            'aria-pressed': String(budget.jobs === jobs),
-                            onclick: () => onBudget(jobs),
-                        },
-                        jobs === 'auto' ? 'Auto' : jobs,
-                    ),
-                ),
-            ),
+            choice({
+                name: 'Jobs at once, at most',
+                options: Object.fromEntries([...steps, ...(steps.includes(budget.jobs) ? [] : [budget.jobs])].map((jobs) => [jobs, jobs === 'auto' ? 'Auto' : String(jobs)])),
+                value: budget.jobs,
+                onChange: (jobs) => onBudget(jobs === 'auto' ? jobs : Number(jobs)),
+            }),
         ),
     );
 }
@@ -229,7 +226,6 @@ function row(run) {
         { 'data-key': run.number },
         icon(stateOf(run), 24),
         h('span', { class: 'text' }, h('a', { href: link(run) }, run.title), h('small', {}, meta(run), broken.length ? h('span', { class: 'mark is-bad' }, ` · ${list(broken)} failed`) : null)),
-        h('span', { class: 'branch mono' }, run.branch),
         print(run),
         h('span', { class: 'told' }, reportMark(run)),
         h('span', { class: 'time' }, spent(run) || '–'),
@@ -239,7 +235,7 @@ function row(run) {
 
 const filters = { all: 'All', failure: 'Failed', success: 'Passed' };
 
-export function runsPage({ runs, machine, samples, lastLines, filter, search, actions }) {
+export function runsPage({ runs, machine, samples, lastLines, filter, search, width, actions }) {
     const active = runs.filter(({ status }) => status === 'in_progress');
     const waiting = runs
         .filter(({ status }) => status === 'queued')
@@ -256,7 +252,7 @@ export function runsPage({ runs, machine, samples, lastLines, filter, search, ac
         'div',
         { 'data-key': 'runs' },
         h('h1', { class: 'unseen' }, 'Runs'),
-        active.length ? active.map((run) => live(run, lastLines.get(run.number), actions)) : idle(past[0], actions),
+        active.length ? active.map((run) => live(run, lastLines.get(run.number), width, actions)) : idle(past[0], width, actions),
         computer(machine, samples, actions),
         h(
             'div',
@@ -268,22 +264,7 @@ export function runsPage({ runs, machine, samples, lastLines, filter, search, ac
                 'header',
                 {},
                 h('h2', {}, 'Earlier'),
-                h(
-                    'div',
-                    { class: 'choice', role: 'group', 'aria-label': 'Show' },
-                    Object.entries(filters).map(([name, word]) =>
-                        h(
-                            'button',
-                            {
-                                type: 'button',
-                                'data-key': name,
-                                'aria-pressed': String(filter === name),
-                                onclick: () => actions.onFilter(name),
-                            },
-                            word,
-                        ),
-                    ),
-                ),
+                choice({ name: 'Show', options: filters, value: filter, onChange: actions.onFilter }),
                 h('input', {
                     type: 'search',
                     class: 'field',

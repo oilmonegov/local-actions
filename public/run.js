@@ -1,3 +1,4 @@
+import { choice } from './choice.js';
 import { h } from './dom.js';
 import { band } from './band.js';
 import { graph, triggerOf } from './graph.js';
@@ -189,7 +190,7 @@ export function runPage({ run, machine, tails, width, actions }) {
     return h(
         'div',
         { class: 'run', 'data-key': `run-${run.number}` },
-        head(run, machine, actions, false, run.jobs.length ? graph(run, { base, width }) : null),
+        head(run, machine, actions, false, run.jobs.length > 1 ? graph(run, { base, width }) : null),
         h(
             'div',
             { class: 'page', 'data-key': 'page' },
@@ -198,7 +199,7 @@ export function runPage({ run, machine, tails, width, actions }) {
             h(
                 'div',
                 { class: `details${aside.length ? '' : ' alone'}`, 'data-key': 'details' },
-                run.startedAt ? h('div', { 'data-key': 'time' }, h('h2', {}, 'Over time'), tracks(run, { base, isPlain: true })) : null,
+                run.startedAt ? h('div', { 'data-key': 'time' }, h('h2', {}, 'Over time'), tracks(run, { base, isNarrow: width < 640 })) : null,
                 aside.length ? h('div', { 'data-key': 'aside' }, aside) : null,
             ),
             facts(run, machine),
@@ -294,13 +295,7 @@ export function jobPage({ run, job, machine, look, actions }) {
                         h('p', {}, [sayJob(job), spent(job), job.peakMemory ? `${size(job.peakMemory)} of memory at most` : null].filter(Boolean).join(' · ')),
                     ),
                     h('input', { type: 'search', class: 'field', placeholder: 'Find in this log', 'aria-label': 'Find in the open steps', oninput: actions.onFind }),
-                    h(
-                        'div',
-                        { class: 'choice', role: 'group', 'aria-label': 'Show the log' },
-                        Object.entries(looks).map(([name, words]) =>
-                            h('button', { type: 'button', 'data-key': name, 'aria-pressed': String((name === 'raw') === look.raw), onclick: () => actions.onRaw(name === 'raw') }, words),
-                        ),
-                    ),
+                    choice({ name: 'Show the log', options: looks, value: look.raw ? 'raw' : 'read', onChange: (value) => actions.onRaw(value === 'raw') }),
                     h('button', { class: 'button', type: 'button', onclick: actions.onCopyLog }, 'Copy log'),
                 ),
                 strip(job, actions.onStep),

@@ -1,15 +1,17 @@
 import { h } from './dom.js';
-import { icon, stateOf, words } from './icons.js';
+import { stateOf, words } from './icons.js';
 import { sayJob } from './say.js';
 import { spent } from './time.js';
 
-/* The jobs of a run as a graph: a column for each step of the way, and a line for each "needs". */
+/*
+ * The jobs of a run as a route map: every job is a stop, and a line runs from each job to those that need it.
+ * On a phone the map stands upright, with the names beside the stops.
+ */
 
-const GAP = 12;
-/** From so many legs on, a matrix is one box. */
+/** From so many legs on, a matrix is one stop. */
 const MANY = 7;
-const BETWEEN = 56;
-const END = 148;
+/** Narrower than this, the map stands upright. */
+const NARROW = 640;
 
 const triggers = {
     pull_request: 'Pull request',
@@ -97,126 +99,195 @@ export function folded(jobs) {
     });
 }
 
-function line(from, to, state) {
-    const middle = (from.x + to.x) / 2;
+/** What a job really waits for. When it needs A and B, and B needs A, the line from A goes by way of B. */
+export function stopsBefore(job, jobs) {
+    const reaches = (from, wanted, seen = new Set()) =>
+        neededBy(from, jobs).some((one) => {
+            if (one === wanted) {
+                return true;
+            }
 
-    return h('path', {
-        class: `wire is-${state}`,
-        d: `M${from.x} ${from.y}C${middle} ${from.y} ${middle} ${to.y} ${to.x} ${to.y}`,
-    });
+            if (seen.has(one.id)) {
+                return false;
+            }
+
+            seen.add(one.id);
+
+            return reaches(one, wanted, seen);
+        });
+    const needed = neededBy(job, jobs);
+
+    return needed.filter((one) => !needed.some((other) => other !== one && reaches(other, one)));
 }
+
+const START = 'start';
+
+/** Where each stop and each line goes. It only counts, and draws nothing. */
+export function routesOf(jobs, width) {
+    const columns = columnsOf(jobs);
+    const isUpright = width < NARROW;
+    const most = Math.max(1, ...columns.map(({ length }) => length));
+    const places = new Map();
+    let size;
+    let bend;
+
+    if (isUpright) {
+        const lane = Math.min(30, 130 / Math.max(1, most - 1));
+        const [ROW, GAP] = [54, 26];
+        let y = 26;
+        places.set(START, { x: 20, y, column: -1 });
+        y += ROW + GAP;
+        columns.forEach((column, index) => {
+            column.forEach((job, row) => {
+                places.set(job.id, { x: 20 + row * lane, y, column: index });
+                y += ROW;
+            });
+            y += GAP;
+        });
+        size = { width, height: y - GAP - 20, label: 20 + (most - 1) * lane + 34 };
+        bend = GAP + ROW - 36;
+    } else {
+        const row = most > 8 ? 58 : most > 4 ? 84 : 108;
+        const EDGE = 92;
+        const pitch = Math.max(178, Math.min(330, (width - 2 * EDGE) / columns.length));
+        const height = Math.max(most, 1.6) * row;
+        const middle = height / 2 + 6;
+        places.set(START, { x: EDGE, y: middle, column: -1 });
+        columns.forEach((column, index) =>
+            column.forEach((job, place) =>
+                places.set(job.id, {
+                    x: EDGE + (index + 1) * pitch,
+                    y: middle + (place - (column.length - 1) / 2) * row,
+                    column: index,
+                }),
+            ),
+        );
+        size = { width: 2 * EDGE + columns.length * pitch, height: height + 12, label: Math.min(220, pitch - 34) };
+        // All slants are alike, so that lines to the same stop become one.
+        bend = { pitch, quarter: row / 4 };
+    }
+
+    const lines = jobs.flatMap((job) => {
+        const before = stopsBefore(job, jobs).map(({ id }) => id);
+
+        return (before.length ? before : [START]).map((from) => {
+            const [one, other] = [places.get(from), places.get(job.id)];
+            // A line that passes other stops keeps to the side where none is in its way.
+            const isBlocked = [...places.values()].some(
+                ({ x, y, column }) =>
+                    column > one.column && column < other.column && Math.abs(isUpright ? x - one.x : y - one.y) < 8,
+            );
+
+            return { from, to: job.id, d: (isUpright ? upright : level)(one, other, bend, isBlocked, places) };
+        });
+    });
+
+    return { isUpright, isTight: !isUpright && most > 8, size, places, lines };
+}
+
+/** Straight on, a slant half way between two columns, and straight on again, as on the map of an underground. */
+function level(from, to, { pitch, quarter }, isEarly) {
+    if (Math.abs(from.y - to.y) < 1) {
+        return `M${from.x} ${from.y}H${to.x}`;
+    }
+
+    const middle = isEarly ? from.x + pitch / 2 : to.x - pitch / 2;
+    const down = Math.sign(to.y - from.y);
+    const slant = Math.min(quarter, pitch / 5);
+
+    return `M${from.x} ${from.y}H${middle - slant}L${middle} ${from.y + down * slant}V${to.y - down * slant}L${middle + slant} ${to.y}H${to.x}`;
+}
+
+function upright(from, to, bend, isEarly, places) {
+    if (Math.abs(from.x - to.x) < 1) {
+        return `M${from.x} ${from.y}V${to.y}`;
+    }
+
+    const all = [...places.values()];
+    const end = isEarly
+        ? Math.min(...all.filter(({ column }) => column === from.column + 1).map(({ y }) => y)) - 18
+        : Math.min(...all.filter(({ column }) => column === to.column).map(({ y }) => y)) - 18;
+    const start = end - bend;
+
+    return `M${from.x} ${from.y}V${start}C${from.x} ${start + bend / 2} ${to.x} ${end - bend / 2} ${to.x} ${end}V${to.y}`;
+}
+
+const signs = {
+    success: 'm10.5 16.5 4 4 7.5-9',
+    failure: 'm11.5 11.5 9 9m0-9-9 9',
+    held: 'M13 11.5v9M19 11.5v9',
+    cancelled: 'M12.5 12.5h7v7h-7z',
+    skipped: 'M11 16h10',
+};
+
+const spot = (state) =>
+    h(
+        'span',
+        { class: 'platform', 'data-key': `platform-${state}`, role: 'img', 'aria-label': words[state] },
+        signs[state] ? h('svg', { viewBox: '0 0 32 32', 'aria-hidden': 'true' }, h('path', { d: signs[state], pathLength: 1 })) : h('i', {}),
+    );
+
+/** Drawn first to last: what needs the eye lies on top. */
+const layers = ['idle', 'skipped', 'cancelled', 'held', 'success', 'in_progress', 'failure'];
 
 export function graph(run, { base, width = 1100 } = {}) {
     const jobs = folded(run.jobs);
-    const columns = columnsOf(jobs);
-    const inner = width - 2 * (END + BETWEEN);
-    const wide = Math.max(
-        200,
-        Math.min(340, (inner - BETWEEN * (columns.length - 1)) / Math.max(1, columns.length)),
-    );
-    const rows = Math.max(1, ...columns.map(({ length }) => length));
-    const isTight = rows > 8;
-    const HEIGHT = isTight ? 42 : 68;
-    const high = rows * HEIGHT + (rows - 1) * GAP;
-    const places = new Map();
-    columns.forEach((column, index) => {
-        const top = (high - (column.length * HEIGHT + (column.length - 1) * GAP)) / 2;
-        column.forEach((job, row) =>
-            places.set(job.id, {
-                x: END + BETWEEN + index * (wide + BETWEEN),
-                y: top + row * (HEIGHT + GAP),
-            }),
-        );
-    });
-    const all = 2 * END + (columns.length + 1) * BETWEEN + columns.length * wide;
-    const middle = high / 2;
-    const state = stateOf(run);
-    const isOver = run.status === 'completed';
-    const into = (job) => (job.status === 'queued' ? 'idle' : stateOf(job));
-    const wires = jobs.flatMap((job) => {
-        const { x, y } = places.get(job.id);
-        const to = { x, y: y + HEIGHT / 2 };
-        const needed = neededBy(job, jobs);
-        const start = needed.length
-            ? needed.map((one) => {
-                  const place = places.get(one.id);
+    const { isUpright, isTight, size, places, lines } = routesOf(jobs, width);
+    const states = new Map(jobs.map((job) => [job.id, job.status === 'queued' && !job.held ? 'idle' : stateOf(job)]));
+    const drawn = lines
+        .map((line) => ({ ...line, state: states.get(line.to) }))
+        .sort((one, other) => layers.indexOf(one.state) - layers.indexOf(other.state));
+    const at = (id) => {
+        const { x, y } = places.get(id);
 
-                  return line({ x: place.x + wide, y: place.y + HEIGHT / 2 }, to, into(job));
-              })
-            : [line({ x: END, y: middle }, to, into(job))];
-        const isLast = !jobs.some((one) => neededBy(one, jobs).includes(job));
-
-        return isLast
-            ? [
-                  ...start,
-                  line(
-                      { x: x + wide, y: y + HEIGHT / 2 },
-                      { x: all - END, y: middle },
-                      job.status === 'completed' ? stateOf(job) : 'idle',
-                  ),
-              ]
-            : start;
-    });
-    const passed = run.jobs.filter(({ conclusion }) => conclusion === 'success').length;
-    const done = run.jobs.filter(({ status }) => status === 'completed').length;
+        return `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;--x:${x.toFixed(1)}px`;
+    };
 
     return h(
         'section',
-        { class: 'graph', 'aria-label': 'The jobs of this run', tabindex: '0' },
+        { class: `map${isUpright ? ' upright' : ''}${isTight ? ' tight' : ''}`, 'aria-label': 'The jobs of this run, and what each waits for', tabindex: '0' },
         h(
             'div',
-            { class: `canvas${isTight ? ' tight' : ''}`, style: `width:${all}px;height:${high}px;--wide:${wide}px;--high:${HEIGHT}px` },
-            h('svg', { class: 'wires', width: all, height: high, 'aria-hidden': 'true' }, wires),
-            stage('first', triggerOf(run), run.base ? `into ${run.base}` : run.branch, 0, middle),
+            { class: 'canvas', style: `width:${size.width.toFixed(0)}px;height:${size.height.toFixed(0)}px;--label:${size.label.toFixed(0)}px` },
+            h(
+                'svg',
+                { class: 'lines', width: size.width.toFixed(0), height: size.height.toFixed(0), 'aria-hidden': 'true' },
+                drawn.map(({ from, to, d, state }) => h('path', { 'data-key': `${from}-${to}`, class: `line-of is-${state}`, d })),
+                // One train for each job: lines that share a stretch would show two there.
+                drawn.filter(({ state, to }, index) => state === 'in_progress' && drawn.findIndex((one) => one.to === to) === index).map(({ from, to, d }) => h('path', { 'data-key': `train-${from}-${to}`, class: 'train', d })),
+            ),
+            h(
+                'div',
+                { class: 'halt begin', 'data-key': START, style: at(START) },
+                h('span', { class: 'platform' }),
+                h('span', { class: 'name' }, h('strong', {}, triggerOf(run))),
+                h('small', {}, run.base ? `into ${run.base}` : run.branch),
+            ),
             jobs.map((job) => {
-                const jobState = stateOf(job);
-                const { x, y } = places.get(job.id);
-                const now = job.steps?.find(({ status }) => status === 'in_progress');
+                const state = stateOf(job);
+                const said = sayJob(job);
+                const done = job.legs?.filter(({ status }) => status === 'completed').length;
 
                 return h(
                     base ? 'a' : 'div',
                     {
-                        class: `node is-${jobState}`,
+                        class: `halt is-${state}`,
                         'data-key': job.id,
                         href: base ? `${base}/jobs/${encodeURIComponent(job.first ?? job.id)}` : null,
-                        style: `left:${x}px;top:${y}px`,
+                        style: `${at(job.id)};--done:${(job.legs ? (done / job.legs.length) * 100 : progressOf(job, run.typical)).toFixed(1)}%`,
+                        title: `${job.name}: ${said}`,
                     },
-                    icon(jobState, 22),
-                    h(
-                        'span',
-                        { class: 'text' },
-                        h('strong', {}, job.name),
-                        job.legs
-                            ? h(
-                                  'span',
-                                  { class: 'legs', role: 'img', 'aria-label': `${job.legs.filter(({ status }) => status === 'completed').length} of ${job.legs.length} done` },
-                                  job.legs.map((leg) => h('i', { class: `is-${stateOf(leg)}`, title: `${leg.name}: ${words[stateOf(leg)]}` })),
-                              )
-                            : h('small', { title: job.held ?? now?.name }, sayJob(job)),
-                    ),
-                    h('span', { class: 'time' }, job.legs ? `${job.legs.filter(({ status }) => status === 'completed').length}/${job.legs.length}` : spent(job)),
-                    h('i', {
-                        class: 'bar',
-                        'aria-hidden': 'true',
-                        style: `--done:${(job.legs ? 0 : progressOf(job, run.typical)).toFixed(1)}%`,
-                    }),
+                    spot(state),
+                    h('span', { class: 'name' }, h('strong', {}, job.name)),
+                    job.legs
+                        ? h(
+                              'span',
+                              { class: 'legs', role: 'img', 'aria-label': `${done} of ${job.legs.length} done` },
+                              job.legs.map((leg) => h('i', { class: `is-${stateOf(leg)}`, title: `${leg.name}: ${words[stateOf(leg)]}` })),
+                          )
+                        : h('small', {}, [state === 'queued' ? 'Waits' : state === 'held' ? 'Waits for room' : said, ['success', 'in_progress'].includes(state) ? spent(job) : null].filter(Boolean).join(', ')),
                 );
             }),
-            stage(
-                `last is-${isOver ? state : 'idle'}`,
-                isOver ? words[state] : 'Result',
-                isOver ? `${passed} of ${run.jobs.length} passed` : `${done} of ${run.jobs.length} done`,
-                all - END,
-                middle,
-            ),
         ),
     );
 }
-
-const stage = (name, title, note, x, middle) =>
-    h(
-        'div',
-        { class: `stage ${name}`, style: `left:${x}px;top:${middle}px` },
-        h('strong', {}, title),
-        h('small', {}, note),
-    );
