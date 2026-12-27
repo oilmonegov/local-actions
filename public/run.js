@@ -3,7 +3,7 @@ import { band } from './band.js';
 import { graph, progressOf, triggerOf } from './graph.js';
 import { icon, stateOf } from './icons.js';
 import { source } from './runs.js';
-import { detail, explain, list, problemText, sayJob, verdict } from './say.js';
+import { detail, explain, lastWord, list, problemText, sayJob, verdict } from './say.js';
 import { readColours, readLine } from './log.js';
 import { size, spent } from './time.js';
 import { tracks } from './tracks.js';
@@ -59,6 +59,7 @@ function evidence(run, tails, base, { onCopy }) {
     const read = lines?.map(({ text }) => readLine(text)).filter(isShown);
     const plain = (read ?? []).map(({ text }) => readColours(text).map((part) => part.text).join(''));
     const command = step.command?.trim();
+    const commandLines = command?.split('\n').filter((line) => line.trim()) ?? [];
 
     return h(
         'section',
@@ -73,15 +74,15 @@ function evidence(run, tails, base, { onCopy }) {
         h(
             'div',
             { class: 'why' },
-            h('p', { class: 'cause' }, cause?.what ?? said ?? `“${step.name}” ended with an error.`),
+            h('p', { class: 'cause' }, cause?.what ?? said ?? lastWord(plain) ?? `“${step.name}” ended with an error.`),
             cause ? h('p', {}, cause.todo) : null,
             command && !cause
                 ? h(
                       'p',
                       { class: 'try' },
                       h('span', {}, 'Try it yourself:'),
-                      h('code', { title: command }, command.split('\n')[0]),
-                      h('button', { class: 'button small', type: 'button', onclick: () => onCopy(command, 'Copied the command.') }, 'Copy'),
+                      h('code', { title: command }, commandLines.at(-1)),
+                      h('button', { class: 'button small', type: 'button', onclick: () => onCopy(command, 'Copied the command.') }, commandLines.length > 1 ? `Copy all ${commandLines.length} lines` : 'Copy'),
                   )
                 : null,
         ),

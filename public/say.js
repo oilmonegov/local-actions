@@ -176,7 +176,7 @@ export function detail(run) {
         const step = failed[0].steps?.find(({ conclusion }) => conclusion === 'failure');
 
         if (failed.length > 1) {
-            parts.push(`${names(failed)}.`);
+            parts.push(`${names(failed)} broke.`);
         } else if (step) {
             parts.push(`It broke at “${step.name}”.`);
         }
@@ -204,6 +204,7 @@ const lower = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** What often goes wrong here, and what to do about it. Only for what the log says beyond doubt. */
 const causes = [
+    [/port is already allocated|address already in use|ports are not available/i, 'A port that it needs is taken on this computer.', 'Stop what uses it. Or let the service choose one: write “6379” in place of “6379:6379”.'],
     [/exitcode '137'|OOMKilled|JavaScript heap out of memory|Allowed memory size of \d+ bytes exhausted|Cannot allocate memory/i, 'It ran out of memory.', 'Raise the memory under Settings, or run fewer jobs at once.'],
     [/no space left on device/i, 'The disk is full.', 'Make room in Docker, for example with “docker system prune”. Look first at what that would remove.'],
     [/Cannot connect to the Docker daemon|docker: (command )?not found/i, 'The job wanted to use Docker.', 'Jobs do not get Docker here, for your safety. Let GitHub run this one.'],
@@ -226,6 +227,18 @@ export function explain(lines) {
     }
 
     return null;
+}
+
+/** The line in which a tool sums up what is wrong, in its own words, or null. */
+export function lastWord(texts) {
+    const found = texts.findLast(
+        (text) =>
+            /\b(errors?|fail(ed|ures?|s)?|findings?|found|violations?|problems?|vulnerabilit(y|ies)|expected)\b/i.test(text) &&
+            /[a-z]{3}/i.test(text) &&
+            !/^exitcode|[│├└┌┃╭╰]|[═─]{2}|\b(0|no) (errors?|fail(ed|ures?)?|findings?|problems?|violations?|vulnerabilities)\b/i.test(text.trim()),
+    );
+
+    return found && found.trim().length <= 160 ? found.trim() : null;
 }
 
 /** How the computer is doing, and what that means for the jobs. */

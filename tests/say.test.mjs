@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { detail, explain, left, list, sayComputer, sayStep, verdict } from '../public/say.js';
+import { detail, explain, lastWord, left, list, sayComputer, sayStep, verdict } from '../public/say.js';
 
 const NOW = 100_000;
 const job = (name, state, more = {}) => ({
@@ -78,4 +78,11 @@ test('lists stay short, and the computer is described by what matters most', () 
     assert.match(sayComputer({ docker, host: { heat: 0, pressure: 1 } }), /fine, with room/);
     assert.match(sayComputer({ docker, host: { heat: 2, pressure: 4 } }), /hot/);
     assert.match(sayComputer({ docker: { ...docker, memoryFree: 1 }, host: null }), /short of memory/);
+});
+
+test('a tool may say it in its own words, and good news is never taken for bad', () => {
+    assert.equal(lastWord(['Ran 484 rules on 12 files: 11 findings.', "exitcode '1': failure"]), 'Ran 484 rules on 12 files: 11 findings.');
+    assert.equal(lastWord(['ok', 'All done, 0 errors', '│ x │ failed │ ', '└───┘ failed']), null);
+    assert.equal(lastWord(['x'.repeat(200) + ' failed']), null);
+    assert.match(explain(['Bind for 0.0.0.0:3306 failed: port is already allocated']).what, /port/);
 });

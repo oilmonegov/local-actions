@@ -718,8 +718,7 @@ main:focus {
 
 /* How the computer is doing */
 .computer {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    position: relative;
     border-bottom: 1px solid var(--line);
 }
 .computer summary {
@@ -768,6 +767,9 @@ details[open] > summary .open-word::after,
     border-top: 1px solid var(--line);
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.gauge:last-of-type {
+    border-right: 0;
 }
 .gauge {
     position: relative;
@@ -836,9 +838,11 @@ details[open] > summary .open-word::after,
     background: var(--state);
 }
 .budget {
+    position: absolute;
+    top: 0;
+    right: 0;
     display: flex;
     align-items: center;
-    align-self: start;
     gap: 16px;
     padding: 24px var(--side) 0 24px;
 }
@@ -1730,7 +1734,6 @@ dialog footer {
     :root {
         --side: 28px;
     }
-    .computer,
     .board,
     .split,
     .details {
@@ -1743,6 +1746,7 @@ dialog footer {
         border-right: 0;
     }
     .budget {
+        position: static;
         justify-content: space-between;
         padding: 14px var(--side);
         border-top: 1px solid var(--line);
