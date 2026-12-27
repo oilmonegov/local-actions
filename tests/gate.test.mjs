@@ -34,13 +34,14 @@ test('a job that wants a part of this computer is refused', () => {
 async function setUp(t) {
     const folder = temporary(t);
     const calls = [];
+    const fail = {};
     // Stands in for Docker, and writes down what reaches it.
     const docker = createServer(async (message, response) => {
         let body = '';
         for await (const part of message) body += part;
         calls.push({ route: `${message.method} ${message.url}`, body: body && JSON.parse(body) });
         const isMade = message.url.includes('/containers/create');
-        response.writeHead(isMade ? 201 : 200, { 'Content-Type': 'application/json' });
+        response.writeHead(isMade && fail.create ? 500 : isMade ? 201 : 200, { 'Content-Type': 'application/json' });
         response.end(JSON.stringify(isMade ? { Id: `id-${calls.length}` } : { Name: '/of-somebody-else' }));
     });
     docker.on('upgrade', (message, socket) => {
@@ -77,7 +78,7 @@ async function setUp(t) {
             call.end(data && JSON.stringify(data));
         });
 
-    return { ask, calls, admitted, released, store, gate, path };
+    return { ask, calls, admitted, released, store, gate, path, fail };
 }
 
 const job = containerName('act', 'app-1a2b3c 7 ci/tests');
@@ -147,4 +148,53 @@ test('steps can talk with their container', async (t) => {
     });
 
     assert.equal(answer, 'echo hi');
+});
+
+test('the ways around the rules are closed too', () => {
+    const asks = (HostConfig) => refusal({ HostConfig });
+    const mount = (DriverConfig) => ({ Mounts: [{ Type: 'volume', Source: 'x', Target: '/x', VolumeOptions: { DriverConfig } }] });
+
+    assert.match(asks({ VolumesFrom: ['local-actions-app'] }), /another container/);
+    assert.match(asks(mount({ Name: 'local', Options: { type: 'none', o: 'bind', device: '/' } })), /stored/);
+    assert.match(asks({ DeviceCgroupRules: ['a *:* rwm'] }), /devices/);
+
+    for (const one of [{ PidMode: 'container:x' }, { IpcMode: 'container:x' }, { CgroupParent: '/x' }, { MaskedPaths: [] }, { ReadonlyPaths: [] }]) {
+        assert.match(asks(one), /rights/, JSON.stringify(one));
+    }
+
+    // What act itself sends.
+    assert.equal(asks({ MaskedPaths: null, ReadonlyPaths: null, PidMode: '', IpcMode: '', CgroupParent: '', VolumesFrom: null, UsernsMode: '' }), null);
+});
+
+test('a volume or a network of somebody else is never reached by its name', async (t) => {
+    const { ask, calls, store, released } = await setUp(t);
+    await ask('POST', `/containers/create?name=${job}`, {
+        ...wanted,
+        HostConfig: { Binds: ['shop_mysql:/theirs:ro'], Mounts: [{ Type: 'volume', Source: 'local-actions-app-1a2b3c-data', Target: '/d' }] },
+    });
+    const { Binds, Mounts } = calls.at(-1).body.HostConfig;
+
+    assert.deepEqual(Binds, ['act-app-1a2b3c-7-volume-shop_mysql:/theirs:ro']);
+    assert.equal(Mounts[0].Source, 'act-app-1a2b3c-7-volume-local-actions-app-1a2b3c-data');
+    assert.ok(store.made(7).some(({ name }) => name === 'act-app-1a2b3c-7-volume-shop_mysql'));
+
+    const before = calls.filter(({ route }) => route.includes('create')).length;
+    assert.equal((await ask('POST', `/containers/create?name=${job}`, { ...wanted, HostConfig: { NetworkMode: 'shop_default' } })).status, 403);
+    assert.equal((await ask('POST', `/containers/create?name=${job}`, { ...wanted, HostConfig: { NetworkMode: 'container:shop-db' } })).status, 403);
+    assert.equal((await ask('POST', `/containers/create?name=${job}`, { ...wanted, NetworkingConfig: { EndpointsConfig: { shop_default: {} } } })).status, 403);
+    assert.equal((await ask('POST', '/networks/shop_default/connect', { Container: 'x' })).status, 403);
+    assert.equal((await ask('POST', '/volumes/create', { Name: 'x', DriverOpts: { device: '/' } })).status, 403);
+    assert.equal(calls.filter(({ route }) => /create|connect/.test(route)).length, before);
+    assert.ok(released.includes(job));
+});
+
+test('a job that breaks while it is set up gives its place back', async (t) => {
+    const { ask, released, fail } = await setUp(t);
+    const network = `${job}-tests-network`;
+    await ask('POST', '/networks/create', { Name: network });
+    fail.create = true;
+    const { status } = await ask('POST', `/containers/create?name=${containerName(job, 'redis')}`, { HostConfig: { NetworkMode: network } });
+
+    assert.equal(status, 500);
+    assert.deepEqual(released, [job]);
 });

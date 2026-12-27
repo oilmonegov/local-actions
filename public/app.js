@@ -1,28 +1,36 @@
+import { dock, fieldOf } from './band.js';
+import { addLines, forget, isKnown, lookAgain, openLog, scrollerOf, toEnd } from './console.js';
 import { openSettings, openStart } from './dialogs.js';
 import { h, morphChildren } from './dom.js';
-import { graph } from './graph.js';
-import { stateOf, words } from './icons.js';
-import { readColours, readLine } from './log.js';
+import { plainOf } from './blocks.js';
+import { createToaster } from './ui/ui.js';
 import { jobPage, runPage } from './run.js';
 import { runsPage } from './runs.js';
+import { verdict } from './say.js';
 import { EXAMPLE_LASTS, exampleAt, statesPage } from './states.js';
 
 const main = document.querySelector('#main');
+const top = document.querySelector('.top');
+/** The last answers about the computer, for the lines that show how it went. */
+const samples = [];
 const said = document.querySelector('#said');
+const dockBar = document.querySelector('#dock');
+const root = document.documentElement;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const runs = new Map();
 /** Runs that were opened, with all their steps. */
 const full = new Map();
 /** The last line of what runs now, and the end of what failed. */
 const lastLines = new Map();
 const tails = new Map();
-/** What is drawn of each open step: how many lines, and the group that is open. */
-const logs = new WeakMap();
 let machine = null;
 let filter = 'all';
 let search = '';
 let exampleStart = Date.now();
 let followed = null;
 let isLoaded = false;
+/** How logs are shown: read into parts or as they were written, and the word to find. */
+const look = { raw: remembered('log') === 'raw', find: '' };
 
 async function ask(path, options) {
     const response = await fetch(`api/${path}`, {
@@ -41,12 +49,12 @@ async function ask(path, options) {
 const post = (path, data = {}) => ask(path, { method: 'POST', body: JSON.stringify(data) });
 
 /** For buttons: what went wrong is said, on the screen and aloud. */
-const doing = (task) =>
-    task().catch((error) => {
-        said.textContent = error.message;
-        said.classList.remove('unseen');
-        setTimeout(() => said.classList.add('unseen'), 6_000);
-    });
+const doing = (task) => task().catch((error) => toast.error(error.message));
+
+const toast = createToaster();
+document.querySelector('ui-toast-region').toaster = toast;
+
+const say = (text) => toast(text);
 
 function route() {
     const [, page, number, , job] = location.hash.split('/');
@@ -64,8 +72,51 @@ const actions = {
             location.hash = `#/runs/${number}`;
         }),
     onPause: () => doing(() => post('settings', { paused: !machine?.paused })),
+    onCopy: (text, done) =>
+        doing(async () => {
+            await navigator.clipboard.writeText(text);
+            say(done);
+        }),
     onBudget: (jobs) => doing(() => post('settings', { jobs })),
-    onToggle: ({ target }) => target.open && fillLog(route().number, route().job, target),
+    onToggle: ({ target }) => target.open && fillLog(target),
+    onFind({ target }) {
+        look.find = target.value.trim();
+        openBoxes().forEach((box) => lookAgain(box, { ...look }));
+    },
+    onRaw(raw) {
+        look.raw = raw;
+        remembered('log', raw ? 'raw' : 'read');
+        openBoxes().forEach((box) => lookAgain(box, { ...look }));
+        draw();
+    },
+    onStep(key) {
+        const step = main.querySelector(`details[data-step="${CSS.escape(key)}"]`);
+        step.open = true;
+        step.scrollIntoView({ block: 'start', behavior: calm.matches ? 'auto' : 'smooth' });
+    },
+    onCopyLog() {
+        const job = full.get(route().number)?.jobs.find(({ id }) => id === route().job);
+
+        return doing(async () => {
+            const texts = await Promise.all(
+                job.steps.filter(({ startedAt }) => startedAt).map(async (step) => {
+                    const { from, lines } = await ask(`${addressOf(step.key)}&limit=50000`);
+
+                    return [`## ${step.name}`, from ? `(${from} lines before this are left out)` : null, ...lines.map(({ text }) => plainOf(text))].filter((text) => text !== null).join('\n');
+                }),
+            );
+            await navigator.clipboard.writeText(texts.join('\n\n'));
+            say('Copied the whole log of this job.');
+        });
+    },
+    onPane: ({ target }) => foldBy(target),
+    onNewest() {
+        const box = openBoxes().at(-1);
+
+        if (box) {
+            toEnd(scrollerOf(box));
+        }
+    },
     onFilter(name) {
         filter = name;
         draw();
@@ -82,11 +133,11 @@ function empty(text) {
 
 function view() {
     const { page, number, job: id } = route();
-    // Without the space around the page and inside the frame of the graph.
-    const width = main.clientWidth - 108;
+    // Without the space on both sides, and that inside the map.
+    const width = main.clientWidth - 2 * (parseFloat(getComputedStyle(probe).paddingLeft) || 0) - 2 * MAP;
 
     if (page === 'states') {
-        return statesPage(graph(exampleAt(exampleStart), { width }), () => {
+        return statesPage(exampleAt(exampleStart), width, () => {
             exampleStart = Date.now();
             draw();
         });
@@ -100,15 +151,17 @@ function view() {
         return runsPage({
             runs: [...runs.values()].sort((one, other) => other.number - one.number),
             machine,
+            samples,
             lastLines,
             filter,
             search,
+            width,
             actions,
         });
     }
 
     if (!runs.has(number)) {
-        return empty('There is no such run. Only the last ones are kept.');
+        return empty('This run is not here any more. Only the last ones are kept.');
     }
 
     const run = full.get(number);
@@ -126,7 +179,7 @@ function view() {
     }
 
     return job
-        ? jobPage({ run, job, machine, actions })
+        ? jobPage({ run, job, machine, look, actions })
         : runPage({ run, machine, tails, width, actions });
 }
 
@@ -145,7 +198,7 @@ async function loadTail(run) {
     }
 
     tails.set(key, null);
-    const query = new URLSearchParams({ job: job.id, step: step.key, limit: 16 });
+    const query = new URLSearchParams({ job: job.id, step: step.key, limit: 40 });
     const { lines } = await ask(`runs/${run.number}/log?${query}`);
     tails.set(key, lines);
     draw();
@@ -153,12 +206,15 @@ async function loadTail(run) {
 
 function draw() {
     morphChildren(main, [view()]);
+    colourFrame();
+    drawDock();
+    dockByPage();
     followRunningStep();
     const { page, number } = route();
     const run = runs.get(number);
     const active = [...runs.values()].filter(({ status }) => status === 'in_progress').length;
     document.title = run
-        ? `${words[stateOf(run)]}: ${run.title}`
+        ? `${verdict(run)}: ${run.title}`
         : `${active ? `${active} running · ` : ''}${machine?.repo ?? 'Local Actions'}`;
     document
         .querySelectorAll('[data-page]')
@@ -166,6 +222,40 @@ function draw() {
             link.dataset.page === page ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'),
         );
 }
+
+const tab = document.querySelector('link[rel=icon]');
+const theme = document.querySelector('meta[name=theme-color]');
+
+/** Colours are computed by the style sheet, so they are read from something that has them. */
+const probe = h('i', { class: 'probe', 'aria-hidden': 'true' });
+top.append(probe);
+let framed = null;
+
+/** The bar at the top, the picture in the browser's tab and the frame of a phone take the colour of the page too. */
+function colourFrame() {
+    const field = main.querySelector('[data-field]')?.dataset.field ?? 'none';
+    const now = `${field} ${isDark()}`;
+
+    if (framed === now) {
+        return;
+    }
+
+    framed = now;
+    top.dataset.field = field;
+    const { backgroundColor, color, borderTopColor } = getComputedStyle(probe);
+    theme.content = backgroundColor;
+    tab.href = field === 'none' ? 'icon.svg' : `data:image/svg+xml,${encodeURIComponent(tabIcon(field, color, borderTopColor))}`;
+}
+
+const signs = {
+    success: '<path d="m9 17 5 5 10-11"/>',
+    failure: '<path d="m10 10 12 12M22 10 10 22"/>',
+    in_progress: '<path d="M16 7a9 9 0 1 1-9 9"/>',
+    held: '<path d="M12 10v12M20 10v12"/>',
+};
+
+const tabIcon = (field, ground, mark) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${ground}"/><g fill="none" stroke="${mark}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">${signs[field] ?? '<path d="M10 16h12"/>'}</g></svg>`;
 
 /** In a job that passed, the step that took longest is the one to look at. */
 const longest = (steps) =>
@@ -202,105 +292,78 @@ function followRunningStep() {
     }
 }
 
-async function fillLog(number, jobId, details) {
-    const box = details.querySelector('.log');
+const openBoxes = () => [...main.querySelectorAll('details[data-step][open] > .log')];
 
-    if (logs.has(box)) {
-        return;
-    }
+const addressOf = (key) => `runs/${route().number}/log?${new URLSearchParams({ job: route().job, step: key })}`;
 
+function fillLog(details) {
+    const { number, job: id } = route();
     const step = full
         .get(number)
-        ?.jobs.find(({ id }) => id === jobId)
+        ?.jobs.find((job) => job.id === id)
         ?.steps.find(({ key }) => key === details.dataset.step);
-    const drawn = { count: 0, group: null, waiting: [] };
-    logs.set(box, drawn);
+    const box = details.querySelector('.log');
 
-    if (step?.command) {
-        box.append(
-            h(
-                'details',
-                { class: 'group' },
-                h('summary', {}, `Run ${step.command.split('\n')[0]}`),
-                h('pre', {}, step.command),
-            ),
-        );
-    }
-
-    const query = new URLSearchParams({ job: jobId, step: details.dataset.step });
-    const { from, lines } = await ask(`runs/${number}/log?${query}`);
-    const { waiting } = drawn;
-    drawn.waiting = null;
-    drawn.count = from;
-
-    if (from > 0) {
-        const button = h('button', { class: 'button small', type: 'button' }, `Show the ${from.toLocaleString('en')} lines before`);
-        button.onclick = async () => {
-            button.disabled = true;
-            const before = await ask(`runs/${number}/log?${query}&from=0&limit=${from}`);
-            button.replaceWith(drawLines({ count: 0, group: null }, before.lines));
-        };
-        box.append(button);
-    }
-
-    addLines(box, from, lines);
-    waiting.forEach(({ from: place, lines: late }) => addLines(box, place, late));
-    box.scrollTop = box.scrollHeight;
-
-    if (!lines.length && !step?.command && step?.status === 'completed') {
-        box.append(h('p', { class: 'none' }, 'This step wrote nothing.'));
+    if (step && !isKnown(box)) {
+        void doing(() => openLog(box, { ask, address: addressOf(step.key), step, look: { ...look }, onCopy: actions.onCopy }));
     }
 }
 
-/** Lines can arrive twice, from the database and from the live stream. "from" says where they belong. */
-function addLines(box, from, lines) {
-    const drawn = logs.get(box);
+const BAR = 56;
+const MAP = 20;
 
-    if (drawn.waiting) {
-        drawn.waiting.push({ from, lines });
+/** On the page of a job the log has the screen: reading on in it folds the summary into the bar at the top. */
+function foldBy(pane) {
+    const isOurs = Math.abs(pane.scrollTop - Number(pane.dataset.ours ?? -9)) < 3;
+    const docked = 'docked' in root.dataset;
+    const band = main.querySelector('.band');
+    pane.parentElement.toggleAttribute('data-behind', pane.scrollHeight - pane.scrollTop - pane.clientHeight > 80);
 
+    if (docked && pane.scrollTop < 4) {
+        setDocked(false);
+    } else if (!docked && !isOurs && pane.scrollTop > 40 && pane.scrollHeight - pane.clientHeight > band.offsetHeight + 80) {
+        setDocked(true);
+    }
+}
+
+function setDocked(isDocked) {
+    root.toggleAttribute('data-docked', isDocked);
+    dockBar.inert = !isDocked;
+}
+
+/** Elsewhere the page scrolls, and the bar takes over once the headline is behind it. */
+function dockByPage() {
+    const header = route().page === 'states' ? null : main.querySelector('.band:not(.first) > header');
+    top.classList.toggle('loose', !header);
+    root.toggleAttribute('data-scrolled', window.scrollY > 6);
+    const pane = main.querySelector('.fill .pane');
+
+    if (pane && getComputedStyle(pane).overflowY === 'auto') {
         return;
     }
 
-    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-    box.append(drawLines(drawn, lines.slice(Math.max(0, drawn.count - from))));
-
-    if (atEnd) {
-        box.scrollTop = box.scrollHeight;
-    }
+    setDocked(Boolean(header) && header.getBoundingClientRect().bottom < BAR + 12);
 }
 
-function drawLines(drawn, lines) {
-    const parts = document.createDocumentFragment();
+dockBar.onclick = () => {
+    const behavior = calm.matches ? 'auto' : 'smooth';
+    main.querySelector('.fill .pane')?.scrollTo({ top: 0, behavior });
+    window.scrollTo({ top: 0, behavior });
+};
 
-    for (const { time, text } of lines) {
-        drawn.count++;
-        const line = readLine(text);
+function drawDock() {
+    const { page, number } = route();
+    const run = number
+        ? runs.get(number)
+        : page === 'runs'
+          ? ([...runs.values()].filter(({ status }) => status === 'in_progress').sort((one, other) => other.number - one.number)[0] ??
+            [...runs.values()].filter(({ status }) => status === 'completed').sort((one, other) => other.number - one.number)[0])
+          : null;
 
-        if (line.kind === 'endgroup') {
-            drawn.group = null;
-        } else if (line.kind === 'group') {
-            drawn.group = h('details', { class: 'group' }, h('summary', {}, line.text));
-            parts.append(drawn.group);
-        } else {
-            (drawn.group ?? parts).append(
-                h(
-                    'div',
-                    { class: `line is-${line.kind}`, title: new Date(time).toLocaleTimeString() },
-                    h('span', { class: 'at' }, drawn.count),
-                    h(
-                        'span',
-                        {},
-                        readColours(line.text).map(({ text: part, classes }) =>
-                            classes ? h('span', { class: classes }, part) : part,
-                        ),
-                    ),
-                ),
-            );
-        }
+    if (run) {
+        morphChildren(dockBar, dock(run));
+        dockBar.dataset.state = fieldOf(run);
     }
-
-    return parts;
 }
 
 function keep(run) {
@@ -309,12 +372,14 @@ function keep(run) {
     full.set(run.number, run);
 
     if (before && before.status !== 'completed' && run.status === 'completed') {
-        said.textContent = `Run ${run.number} ${words[stateOf(run)].toLowerCase()}: ${run.title}`;
+        said.textContent = `${verdict(run)}: ${run.title}`;
     }
 }
 
 function setMachine(next) {
     machine = next;
+    samples.push(next);
+    samples.splice(0, samples.length - 90);
     document.querySelector('#repo').textContent = next.repo;
 }
 
@@ -330,6 +395,7 @@ function listen() {
         full.clear();
         tails.clear();
         list.forEach((run) => runs.set(run.number, run));
+        samples.splice(0, samples.length, ...(about.history ?? []));
         setMachine(about);
         isLoaded = true;
 
@@ -341,13 +407,10 @@ function listen() {
 
         main.querySelectorAll('details[data-step] > .log').forEach((box) => {
             box.replaceChildren();
-            logs.delete(box);
-
-            if (box.parentElement.open) {
-                void fillLog(route().number, route().job, box.parentElement);
-            }
+            forget(box);
         });
         draw();
+        openBoxes().forEach((box) => fillLog(box.parentElement));
     };
     stream.onerror = () => (offline.hidden = false);
     stream.addEventListener('run', ({ data }) => {
@@ -364,7 +427,7 @@ function listen() {
         const last = lines.findLast(({ text }) => text.trim() && !text.startsWith('::'));
 
         if (last) {
-            lastLines.set(run, readColours(last.text).map(({ text }) => text).join('').trim());
+            lastLines.set(run, plainOf(last.text).trim());
         }
 
         const box =
@@ -372,18 +435,18 @@ function listen() {
                 ? main.querySelector(`details[data-step="${CSS.escape(step)}"] > .log`)
                 : null;
 
-        if (box && logs.has(box)) {
-            addLines(box, from, lines);
+        if (box) {
+            addLines(box, { from, lines });
         }
     });
 }
 
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-
 window.addEventListener('hashchange', () => {
     followed = null;
+    look.find = '';
     const go = () => {
         draw();
+        setDocked(false);
         main.focus({ preventScroll: true });
         window.scrollTo(0, 0);
     };
@@ -394,17 +457,20 @@ window.addEventListener('hashchange', () => {
         go();
     }
 });
-window.addEventListener('resize', () => draw());
+window.addEventListener('resize', () => {
+    draw();
+    dockByPage();
+});
+window.addEventListener('scroll', dockByPage, { passive: true });
 
 // Light or dark as the computer is, until the reader chooses.
-const root = document.documentElement;
 const themeButton = document.querySelector('#theme');
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : dark.matches);
 
-function remembered(value) {
+function remembered(name, value) {
     try {
-        return value ? localStorage.setItem('theme', value) : localStorage.getItem('theme');
+        return value ? localStorage.setItem(name, value) : localStorage.getItem(name);
     } catch {
         return null;
     }
@@ -425,16 +491,20 @@ function drawTheme() {
     );
 }
 
-if (remembered()) {
-    root.dataset.theme = remembered();
+if (remembered('theme')) {
+    root.dataset.theme = remembered('theme');
 }
 
 drawTheme();
-dark.addEventListener('change', drawTheme);
+dark.addEventListener('change', () => {
+    drawTheme();
+    colourFrame();
+});
 themeButton.onclick = () => {
     root.dataset.theme = isDark() ? 'light' : 'dark';
-    remembered(root.dataset.theme);
+    remembered('theme', root.dataset.theme);
     drawTheme();
+    colourFrame();
 };
 document.querySelector('#start').onclick = () =>
     doing(() =>

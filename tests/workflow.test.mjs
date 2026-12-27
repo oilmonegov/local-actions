@@ -144,3 +144,16 @@ jobs:
     // Containers of a called workflow are named after the job that calls it.
     assert.equal(made.jobs.call.name, 'app-1a2b3c 7 ci/call');
 });
+
+test('a job can be left out though another one repeats a part of it, and numbers stay as written', () => {
+    const source = 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    env: &env { VERSION: 3.10, DEEP: &deep { x: 1 } }\n    steps: []\n  b:\n    runs-on: ubuntu-latest\n    env: *env\n    steps: [{ run: echo, env: *deep }]\n';
+    const text = prepareWorkflow(source, { runName: 'x 1 ci', name: 'ci', only: ['b'] });
+
+    assert.match(text, /VERSION: 3\.10/);
+    assert.ok(!text.includes('*') && !/^  a:/m.test(text), text);
+});
+
+test('an empty job is said, and does not break the rest', () => {
+    assert.throws(() => readWorkflow('on: push\njobs: { a: }', 'x.yml'), /"a" is empty/);
+    assert.throws(() => readWorkflow('on: push\njobs:', 'x.yml'), /no jobs/);
+});

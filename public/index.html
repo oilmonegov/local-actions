@@ -3,20 +3,23 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content="#ffffff" />
         <title>Local Actions</title>
         <link rel="icon" href="icon.svg" />
         <link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="stylesheet" href="ui/ui.css" />
         <link rel="stylesheet" href="style.css" />
         <script type="module" src="app.js"></script>
     </head>
     <body>
         <a class="skip" href="#main">Skip to the content</a>
-        <header class="top">
+        <header class="top" data-field="none">
             <a class="brand" href="#/">
-                <img src="icon.svg" alt="" width="26" height="26" />
+                <svg class="logo" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path d="M3 7h13M8 14h17M3 21h9" /></svg>
                 <span>Local Actions</span>
             </a>
             <span id="repo" class="repo"></span>
+            <button id="dock" class="dock" type="button" title="Back to the top" inert></button>
             <nav aria-label="Main">
                 <a href="#/" data-page="runs">Runs</a>
                 <a href="#/states" data-page="states">States</a>
@@ -28,6 +31,9 @@
         <p id="offline" class="offline" role="status" hidden>The runner is not answering. Trying again.</p>
         <main id="main" tabindex="-1"></main>
         <p id="said" class="unseen" role="status"></p>
+        <ui-toast-region aria-label="Messages">
+            <template><ui-toast><ui-toast-title></ui-toast-title></ui-toast></template>
+        </ui-toast-region>
         <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
     </body>
 </html>

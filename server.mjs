@@ -80,6 +80,7 @@ function every(time, task) {
 await runner.recover();
 runner.next();
 every(3_000, () => runner.look());
+every(60_000, () => runner.retryReports());
 every(4_000, async () => {
     await governor.tick();
     runner.keepPeaks();

@@ -231,3 +231,136 @@ test('runs are started, put first and taken out, and settings are checked', asyn
 
     assert.equal(runner.budget.jobs, 4);
 });
+
+const noted = () => {
+    const told = [];
+
+    return { told, reporter: { send: async (run, expected) => told.push([run.file.split('/').at(-1), run.conclusion, expected.map((file) => file.split('/').at(-1)).sort()]) } };
+};
+const one = (on, more = '') => `on: ${on}\njobs: { x: { runs-on: ubuntu-latest, steps: [{ run: echo }] } }\n${more}`;
+
+test('a workflow that broke with a push is a failed run, and the others still have to pass with it', async (t) => {
+    const { runner, store, push } = await setUp(t);
+    push('feature/x', 'Break it', { '.github/workflows/tests.yml': 'on: [push\njobs: {' , '.github/workflows/empty.yml': 'on: push\njobs: { a: }', '.github/workflows/calls.yml': 'on: push\njobs: { a: { uses: ./.github/workflows/tests.yml } }' });
+    push('feature/y', 'Fine');
+    await runner.look();
+    const of = (branch) => store.runs.filter((run) => run.branch === branch).map(({ file, conclusion }) => `${file.split('/').at(-1)} ${conclusion}`).sort();
+
+    assert.deepEqual(of('feature/x'), ['calls.yml failure', 'ci.yml null', 'empty.yml failure', 'only-here.yml null', 'tests.yml failure']);
+    assert.ok(store.runs.find(({ branch }) => branch === 'feature/x').expected.includes('.github/workflows/tests.yml'));
+    assert.equal(of('feature/y').length, 5);
+});
+
+test('every workflow of a pull request counts, also when it does not go to the default branch', async (t) => {
+    const { told, reporter } = noted();
+    const github = { openPulls: async () => [{ number: 4, branch: 'feature/x', base: 'develop', isFork: false }], web: '' };
+    const { app, runner, push } = await setUp(t, { reporter, github });
+    git(app, 'push', '--quiet', 'origin', 'main:develop');
+    push('feature/x', 'Change', { '.github/workflows/dev.yml': one('{ pull_request: { branches: [develop] } }'), '.github/workflows/lint.yml': one('push') });
+    await runner.look();
+    await runner.sending;
+    const lint = told.find(([file]) => file === 'lint.yml');
+
+    assert.ok(lint[2].includes('dev.yml'), JSON.stringify(told));
+});
+
+test('on the default branch, what the changed files leave out is not waited for', async (t) => {
+    const { told, reporter } = noted();
+    const { runner, push } = await setUp(t, { reporter });
+    push('main', 'Add', { '.github/workflows/web.yml': one('{ push: { paths: ["web/**"] } }'), '.github/workflows/docs.yml': one('{ push: { paths: ["docs/**"] } }') });
+    await runner.look();
+    push('main', 'Only docs', { 'docs/café.md': 'x' });
+    await runner.look();
+    await runner.sending;
+
+    assert.deepEqual(told.at(-1)[2], ['ci.yml', 'docs.yml']);
+    assert.ok(runner.queue.some(({ file, title }) => file.endsWith('docs.yml') && title === 'Only docs'));
+});
+
+test('"git fetch" does not run what others pushed, unless their branch was named', async (t) => {
+    const { app, runner, store } = await setUp(t);
+    const mate = join(app, '..', 'mate');
+    git(join(app, '..'), 'clone', '--quiet', 'origin.git', 'mate');
+    const theirs = (branch) => {
+        git(mate, 'switch', '--quiet', '--create', branch);
+        commit(mate, branch);
+        git(mate, 'push', '--quiet', 'origin', branch);
+        git(app, 'fetch', '--quiet');
+    };
+    theirs('mate/a');
+    await runner.look();
+    assert.equal(store.runs.length, 0);
+
+    store.set('watch', ['mate/b']);
+    theirs('mate/b');
+    await runner.look();
+    assert.equal(store.runs.length, 2);
+});
+
+test('looking at an old commit again leaves the newest one alone', async (t) => {
+    const { runner, store, push } = await setUp(t);
+    push('feature/x', 'Old');
+    await runner.look();
+    const old = store.runs.find(({ file }) => file.endsWith('ci.yml'));
+    push('feature/x', 'New');
+    await runner.look();
+    await runner.rerun(old, false);
+
+    assert.equal(store.runs.find(({ title, file }) => title === 'New' && file.endsWith('ci.yml')).status, 'queued');
+});
+
+test('what waits still waits after a stop, and an interrupted run is reported as such', async (t) => {
+    const { told, reporter } = noted();
+    const { runner, store } = await setUp(t, { reporter });
+    runner.carryOut = () => assert.fail('nothing may start');
+    const [run] = await runner.requestByHand({ branch: 'main' });
+    await runner.stop();
+    store.set('paused', false);
+    runner.next();
+    assert.equal(run.status, 'queued');
+
+    Object.assign(run, { status: 'in_progress', startedAt: 1 });
+    await runner.sending;
+    told.length = 0;
+    // Nothing was made in Docker, so nothing is asked of it.
+    await runner.recover();
+    await runner.sending;
+    assert.deepEqual(told.map(([, conclusion]) => conclusion), ['cancelled']);
+});
+
+test('a report that did not arrive is sent again, and not for ever', async (t) => {
+    let isAway = true;
+    let tries = 0;
+    const reporter = { send: async () => { tries++; if (isAway) throw new Error('away'); } };
+    const { runner } = await setUp(t, { reporter });
+    const [run] = await runner.requestByHand({ branch: 'main' });
+    await runner.sending;
+    assert.equal(run.report.state, 'failed');
+
+    for (let index = 0; index < 20; index++) {
+        runner.retryReports();
+        await runner.sending;
+    }
+
+    assert.equal(tries, 10);
+    isAway = false;
+    run.report.tries = 1;
+    runner.retryReports();
+    await runner.sending;
+    assert.equal(run.report.state, 'sent');
+});
+
+test('the screen keeps up while a job never stops writing', async (t) => {
+    const { runner } = await setUp(t);
+    const [run] = await runner.requestByHand({ branch: 'main' });
+    await new Promise((done) => setTimeout(done, 20));
+    let shown = 0;
+    runner.on('run', () => shown++);
+
+    for (let index = 0; index < 20; index++) {
+        runner.changed(run);
+        await new Promise((done) => setTimeout(done, 30));
+    }
+
+    assert.ok(shown >= 2 && shown <= 6, `shown ${shown} times`);
+});

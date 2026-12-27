@@ -146,22 +146,18 @@ export function openSettings(machine, { post }) {
     const { budget, watch, github, cpus, docker } = machine;
     const kind = Array.isArray(watch) ? 'some' : watch === false ? 'none' : watch;
     const range = (name, title, value, tell) => {
-        const output = h('output', {}, tell(value));
+        const shown = h('output', {}, tell(value));
 
         return h(
-            'label',
+            'div',
             { class: 'range' },
             h('span', {}, title),
-            output,
-            h('input', {
-                type: 'range',
-                name,
-                min: 10,
-                max: 100,
-                step: 5,
-                value: Math.round(value * 100),
-                oninput: ({ target }) => (output.textContent = tell(target.value / 100)),
-            }),
+            shown,
+            h(
+                'ui-slider',
+                { name, min: 10, max: 100, step: 5, 'default-value': Math.round(value * 100), onvaluechange: ({ detail }) => (shown.textContent = tell(detail.value / 100)) },
+                h('ui-slider-control', {}, h('ui-slider-track', {}, h('ui-slider-indicator'), h('ui-slider-thumb', { 'aria-label': title }))),
+            ),
         );
     };
     const branches = h('input', {
@@ -243,14 +239,12 @@ export function openSettings(machine, { post }) {
                   'fieldset',
                   { class: 'choices' },
                   h('legend', {}, 'GitHub'),
-                  option({
-                      type: 'checkbox',
-                      name: 'report',
-                      value: 'on',
-                      title: `Report runs to ${github.repository}`,
-                      note: 'Under your name, where the whole team can read it',
-                      checked: github.report,
-                  }),
+                  h(
+                      'label',
+                      { class: 'option' },
+                      h('span', { class: 'text' }, h('strong', {}, `Report runs to ${github.repository}`), h('small', {}, 'Under your name, where the whole team can read it')),
+                      h('ui-switch', { name: 'report', value: 'on', 'default-checked': github.report }, h('ui-switch-thumb')),
+                  ),
               )
             : null,
         problem(),

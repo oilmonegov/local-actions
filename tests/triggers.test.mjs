@@ -76,3 +76,13 @@ test('the event says what GitHub would say, with the branch the pull request goe
     assert.equal(eventFor({ ...run, event: 'push' }, 'main').before, 'base');
     assert.equal(eventFor({ ...run, event: 'workflow_run' }, 'main').workflow_run.name, 'ci');
 });
+
+test('a pull request knows its own number, and that it is not from a fork', () => {
+    const event = eventFor({ number: 57, pull: 12, event: 'pull_request', branch: 'x', base: 'develop', title: 't', headSha: 'h', baseSha: 'b' }, 'main', 'o/r');
+
+    assert.equal(event.number, 12);
+    assert.equal(event.pull_request.number, 12);
+    assert.equal(event.pull_request.base.ref, 'develop');
+    assert.equal(event.repository.default_branch, 'main');
+    assert.equal(event.pull_request.head.repo.full_name, event.repository.full_name);
+});

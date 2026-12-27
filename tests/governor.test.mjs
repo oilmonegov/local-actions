@@ -131,3 +131,16 @@ test('macOS and Linux say how warm they are in the same steps', () => {
     assert.deepEqual(readMac({ heat: '', memory: '', pressure: '', battery: '' }), { heat: 0, memoryFree: 1, pressure: 1, onBattery: false });
     assert.deepEqual([60, 86, 93, 99].map(heatOf), [0, 1, 2, 3]);
 });
+
+test('a job whose run is over gets no place any more', async () => {
+    const { made } = governor(1);
+    await assert.rejects(made.admit('late', facts, AbortSignal.abort()), /stopped/);
+    assert.equal(made.running.size, 0);
+
+    await made.admit('a', { ...facts, run: 1 });
+    const waiting = made.admit('b', { ...facts, run: 2 });
+    made.releaseRun(2);
+    await assert.rejects(waiting, /over/);
+    made.release('a');
+    assert.equal(made.running.size, 0);
+});

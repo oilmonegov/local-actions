@@ -21,13 +21,25 @@
     ],
     "scripts": {
         "test": "node --test tests/*.test.mjs",
-        "demo": "node demo/server.mjs"
+        "demo": "node demo/server.mjs",
+        "ui": "esbuild public/ui/entry.js --bundle --minify --format=esm --legal-comments=none --outfile=public/ui/ui.js && esbuild node_modules/@ui-sdk/core/dist/web.css --minify --outfile=public/ui/ui.css && cp node_modules/@ui-sdk/core/LICENSE public/ui/LICENSE.txt"
     },
     "engines": {
         "node": ">=22"
     },
-    "keywords": ["github-actions", "act", "ci", "docker", "local"],
+    "keywords": [
+        "github-actions",
+        "act",
+        "ci",
+        "docker",
+        "local"
+    ],
     "dependencies": {
-        "yaml": "2.8.1"
+        "yaml": "2.9.1"
+    },
+    "devDependencies": {
+        "@ui-sdk/core": "0.1.0-beta.26",
+        "@ui-sdk/web": "0.1.0-beta.26",
+        "esbuild": "0.28.2"
     }
 }
