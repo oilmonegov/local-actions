@@ -35,7 +35,8 @@
     --busy: var(--text);
     --calm: light-dark(#616161, #a3a3a3);
     --idle: light-dark(#c3d0d4, #354146);
-    --side: clamp(28px, 2.6vw, 56px);
+    /* The whole window up to a screen of about 15 inches. On a larger one the content stays 1640 wide, with a margin. */
+    --side: max(28px, 2.6vw, calc(50vw - 820px));
     --bar: 56px;
     --sans: Geist, system-ui, sans-serif;
     --mono: 'Geist Mono', ui-monospace, monospace;
@@ -1455,7 +1456,7 @@ a.halt:hover .platform {
 .split {
     flex: 1;
     display: grid;
-    grid-template-columns: 290px minmax(0, 1fr);
+    grid-template-columns: calc(var(--side) + 262px) minmax(0, 1fr);
     min-height: 0;
 }
 .side {
