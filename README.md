@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+    <a href="#what-it-is">What it is</a> ·
     <a href="#start">Start</a> ·
     <a href="#every-day">Every day</a> ·
     <a href="#work-with-ai-agents">AI agents</a> ·
@@ -23,47 +24,94 @@
     <img alt="A run that goes on: a map of its jobs, what is busy, what waits, and how long it still takes" src="docs/runs.png">
 </picture>
 
-## Why
+## What it is
 
-- **No minutes to pay for.** The workflows you already have run here, unchanged.
-- **Know before you push.** One command checks your last commit and says what broke.
-- **It still counts for merging.** Your pull request gets the result, without using GitHub's machines.
-- **Your computer stays usable.** It looks at free memory, processors and heat before each job.
+When you push to GitHub, GitHub Actions runs your tests and checks on its own machines. That works well, but you wait for it, in a private repository you pay for the minutes, and you only find out what is wrong after you have pushed.
 
-The workflows themselves are run by [act](https://github.com/nektos/act). Local Actions puts around it what a team needs every day: a queue, a live screen, a history, limits, and reports to GitHub.
+Local Actions runs those same checks on your own computer. It reads the workflow files that you already have in `.github/workflows/`, runs them in Docker, and shows you what happens on a page in your browser. You do not have to change those files or learn a new way to write them.
+
+This is what it gives you:
+
+- **You know it before you push.** One command checks your last commit and tells you what broke.
+- **You use no GitHub minutes** for what runs here.
+- **Your pull request still gets its result.** If you want, Local Actions tells GitHub how each run ended, so that your team sees it and it can decide about merging.
+- **Your AI agent can check its own work,** instead of telling you that it is probably fine.
+- **Your computer stays usable.** Before each job it looks at how much memory and processor is free, and how hot the computer is. If there is no room, the job waits.
+
+The workflows themselves are run by [act](https://github.com/nektos/act), a well-known tool for exactly that. On its own, act runs a workflow once and prints the log in your terminal. Local Actions adds what you need to use it every day: it notices your pushes, keeps a queue and a history, draws every run, explains failures, guards your computer, and reports to GitHub.
 
 ## Start
 
-You need:
+### What you need
 
-- [Docker](https://docs.docker.com/get-docker/), running
+- [Docker](https://docs.docker.com/get-docker/), running. Every job runs in a container, so that it cannot change your own files.
 - [Node.js](https://nodejs.org) 22 or newer
 - macOS or Linux
+- A git repository with at least one workflow in `.github/workflows/`
 
-In your repository:
+### 1. Start it
+
+Open a terminal in your repository, and run:
 
 ```sh
 npx --allow-git=root github:oilmonegov/local-actions
 ```
 
-Open the address it gives you, and push a branch. That is all. There is nothing to configure, and nothing is added to your repository. The first start downloads about 1 GB.
+The first time, it asks what should start checks by itself. Press Enter for the usual answer, which is every branch that you push. You can change it later under **Settings**.
 
-**Install it once, to type less.** The rest of this page says `local-actions`.
+Then it gets everything ready. The first start downloads about 1 GB, mostly the machine that your jobs run in, so give it some minutes. After that it starts in seconds. When it is ready, it prints an address:
+
+```console
+Local Actions is on http://localhost:4500
+```
+
+### 2. Open that address in your browser
+
+It is a page on your own computer. Nobody else can reach it, and there is no account to make. If another program uses 4500 already, you get another number, so go by what it printed.
+
+As long as nothing has run, the page shows an example, so that you see what to expect:
+
+![The first page: "Push a branch, and it is checked here", with an example of a run drawn as a map](docs/first-screen.png)
+
+Your terminal is free again. Local Actions goes on in the background, and you can close the page without stopping anything.
+
+### 3. Run your first check
+
+There are two ways. Take the one that suits you:
+
+- **Push a branch,** as you always do. The page notices it, and the run begins.
+- **Press New run** on the page, choose a branch, and press **Add to the queue**. Nothing has to be pushed for that.
+
+You then see your jobs as a map. Each stop is a job, and a line leads to the jobs that wait for it. A small train moves along while a job runs. Green has passed, red has failed, and amber waits for room on your computer. Click on a job to read its log while it is being written.
+
+### 4. Install it, if you want to keep it
+
+The long command is fine to try it once. To type only `local-actions` from now on, install it. The rest of this page expects that you did.
 
 ```sh
 npm install --global --allow-git=root github:oilmonegov/local-actions
 ```
 
-To update, run the same line again, and then `local-actions up` in your repository.
+To update it later, run the same line again, and then `local-actions up` in your repository.
+
+Local Actions adds nothing to your repository by itself. What it knows is kept in Docker.
 
 ## Every day
 
-Work as you always do. Each branch you push is checked, merged into the branch it goes to, as GitHub would do it. To know it before you push:
+Most of the time you do nothing special. You push a branch, and Local Actions checks it in the background. As GitHub does for a pull request, it checks your branch **merged into the branch it goes to**, so you also find out when your work and that of somebody else do not fit together.
+
+### Check before you push
+
+If you would rather know it first, commit your work and run this:
+
+```sh
+local-actions check
+```
+
+It checks your last commit, waits until it is done, and tells you in the terminal how it went. When something broke, you do not have to search the log:
 
 ```console
-$ local-actions check
 Run 12 (ci): http://localhost:4500/#/runs/12
-  ● Tests
   ✓ Code style
   ✗ Tests
 ✗ Run 12, ci on feature/prices@3e98afb: failure
@@ -77,7 +125,11 @@ Tests: Run node --test
   All of it: local-actions log 12 --job tests --step 1
 ```
 
-It checks your last commit, never changes that are not committed. It ends with 0 only when all passed, so it fits in a script or a git hook.
+Repair it, commit, and run `local-actions check` again. Changes that you have not committed are not checked. It warns you when there are any.
+
+If you push afterwards, the same commit is not checked a second time.
+
+### What you will use most
 
 | You want to                       | Do this                                             |
 | --------------------------------- | --------------------------------------------------- |
@@ -93,7 +145,14 @@ It checks your last commit, never changes that are not committed. It ends with 0
 
 ### When something breaks
 
-The screen says it in words: which job, at which step, what the test wanted and what it got, and the command to try yourself. Tests are drawn as a wall you can take in at once. Press **As written** for the exact log, or **Copy the problem** to ask somebody for help.
+Open the run on the page. At the top it says in one sentence what happened, and the map shows where. Below that you find:
+
+- **What went wrong,** in plain words. When a test failed, that is what it expected and what it got.
+- **The command to try yourself,** so that you can repeat it in your own terminal.
+- **The end of the log,** with tests, results and errors drawn so that you can take them in at once. Press **As written** if you want the exact text.
+- **Copy the problem,** which puts all of this on your clipboard, to send to a colleague or paste into an AI chat.
+
+When you have repaired it, or when it was only a bad connection, press **Run again** or **Only what failed**.
 
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/failed-dark.png">
@@ -102,21 +161,44 @@ The screen says it in words: which job, at which step, what the test wanted and 
 
 ## Work with AI agents
 
-Claude, Codex, Gemini, Grok, Cursor or any other: an agent that can run a command can use it. There is nothing to set up. To tell every agent that works in your repository:
+An AI agent writes code quickly, and then tells you that it works. With Local Actions it can find out whether that is true. It runs the same checks that GitHub would run, reads what broke, repairs it, and checks again, before you ever look at it.
+
+It works with any agent that can run a command: Claude Code, Codex, Gemini CLI, Cursor, Copilot and others. The model behind it makes no difference. There is no plugin and no key, because the agent uses the same command as you.
+
+**Set it up once.** Install Local Actions as [described above](#4-install-it-if-you-want-to-keep-it), and then run this in your repository:
 
 ```sh
-local-actions add agents    # a short note in AGENTS.md
+local-actions add agents
+git add AGENTS.md
+git commit -m "Tell AI agents how to run the checks"
 ```
 
-An agent then runs `local-actions check`, reads what broke, repairs it and checks again. Each ending has [its own exit code](docs/agents.md#check-your-work), so "it failed" is never mistaken for "nothing was checked", and `--json` gives the same answer as data. The [guide for agents](docs/agents.md) is also in the command: `local-actions guide`.
+This adds a short note to `AGENTS.md`, a file that most agents read by themselves when they start. It tells them which command to run, what the answers mean, and that they may not say "the checks pass" without having seen it.
+
+**Then ask for work as you always do:**
+
+> Add a discount code to the checkout. When you are done, run the checks and repair what breaks.
+
+This is what the agent does with that:
+
+1. It writes the code, and commits it.
+2. It runs `local-actions check`, which starts Local Actions if it was off, and waits. You can watch the same run in your browser.
+3. If something breaks, it gets a short answer: the step, the command, the likely cause and the end of the log. It repairs the mistake, commits, and checks again.
+4. When all has passed, it tells you. The run is on the page, with the commit it was for, so you do not have to take its word for it.
+
+The answer also makes clear whether your code is wrong or something else is, such as Docker being off. So the agent does not start to change code that was fine.
+
+[Working with an AI agent](docs/working-with-agents.md) shows this step by step, with several agents at once, and what to do when it does not go well. The agent has [a guide of its own](docs/agents.md), which it can read with `local-actions guide`.
 
 ## Tell your team
+
+At first, only you see the results. If you work with others, Local Actions can tell GitHub how each run ended, so that everybody sees it where they review your work. You need GitHub's own command, [`gh`](https://cli.github.com), and have to be logged in with it (`gh auth login`). Then run this once in your repository:
 
 ```sh
 local-actions up --report
 ```
 
-Now every commit gets a tick or a cross on GitHub, and the pull request gets one comment that says what passed and what failed. It uses your [`gh`](https://cli.github.com) login, and stays on until `up --no-report`.
+From now on, each commit that is checked gets a tick or a cross on GitHub. The pull request gets one comment that says what passed and what failed, and that comment is updated with every run, so it does not fill up the conversation. It is written under your name. To stop it, run `local-actions up --no-report`.
 
 **To let it decide about merging,** add the status `local-actions` to _Require status checks to pass_ in your branch rules. It is green only when every workflow that the commit starts has passed.
 
@@ -125,9 +207,11 @@ Now every commit gets a tick or a cross on GitHub, and the pull request gets one
 
 ## Stop paying for minutes
 
-Move a workflow from `.github/workflows/` to `.local-actions/workflows/`. Then it runs only here. Leave with GitHub what only GitHub should do, like deploying.
+As long as a workflow is in `.github/workflows/`, GitHub runs it too. When you trust the results you get here, move it to `.local-actions/workflows/`. It then runs only on your computer, and GitHub no longer charges you for it. Turn on [the reports](#tell-your-team) first, so that your pull requests still show a result.
 
-The same folder is the place for checks you never had. Some are ready to copy:
+Leave with GitHub what only GitHub should do, like deploying.
+
+The same folder is a good place for checks that you never had, because more of them cost you nothing. Some are ready to copy into your repository:
 
 | Add it with                         | It finds                                |
 | ----------------------------------- | --------------------------------------- |
@@ -139,13 +223,13 @@ The same folder is the place for checks you never had. Some are ready to copy:
 
 ## It is careful with your computer
 
-At most two jobs go at once. Before each one starts, it looks at what is **free right now**: memory, processors and heat. A job that does not fit waits, and says why. When the computer gets hot, jobs slow down.
+Tests can ask a lot of a computer, and you want to go on working while they run. So at most two jobs go at once. Before each one starts, Local Actions looks at what is **free right now**: memory, processors and heat. If a job does not fit, it waits, and the page tells you why. When the computer gets hot, the jobs slow down until it has cooled.
 
-Is your computer strong? Choose 3, 4 or Auto on the screen, or run `local-actions up --jobs 4`.
+If your computer is strong, choose 3, 4 or Auto under **Jobs at once** on the page, or run `local-actions up --jobs 4`. Auto starts as many as fit.
 
 ## Make it yours
 
-Put things where it looks, and you need no settings:
+You do not have to configure anything. When you do need something else, there is a fixed place for it, and Local Actions finds it by itself:
 
 | Where                               | What                                                              |
 | ----------------------------------- | ----------------------------------------------------------------- |
@@ -157,7 +241,7 @@ Put things where it looks, and you need no settings:
 
 ## Is it for you?
 
-It fits when your workflows run on Linux, and you trust the code that you check. Know this first:
+It suits you when your workflows run on Linux, as most do, and when you trust the code that you check, such as your own and that of your team. It is not the same as GitHub in everything, so know this before you rely on it:
 
 - **Only Linux jobs run.** Those for macOS and Windows are left to GitHub.
 - **Jobs cannot use Docker,** so `docker build` does not work in them. Services do.
@@ -175,7 +259,8 @@ It fits when your workflows run on Linux, and you trust the code that you check.
 | [Settings](docs/settings.md)                  | What you can change, and the defaults            |
 | [When it does not work](docs/troubleshooting.md) | Common problems, and what to do               |
 | [How it works](docs/how-it-works.md)          | What differs from GitHub, and safety             |
-| [For AI agents](docs/agents.md)               | How an agent checks its work                     |
+| [Working with an AI agent](docs/working-with-agents.md) | How you and your agent use it together |
+| [For AI agents](docs/agents.md)               | The guide that the agent itself reads            |
 | [Contributing](CONTRIBUTING.md)               | Changing Local Actions itself                    |
 
 ## Remove it
