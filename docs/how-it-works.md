@@ -49,7 +49,7 @@ The screen is black on white, or white on black. Colour is only for the state of
 
 ## The map and the timeline
 
-`public/graph.js` draws the jobs as a route map: every job is a stop, and a line runs to each job that waits for it. `routesOf` counts where everything goes, and has tests. `public/tracks.js` draws when each job ran, and when the rest will probably run.
+`public/graph.js` draws the jobs as a route map: every job is a stop, and a line runs to each job that waits for it. Jobs that wait for the same several jobs share one junction. While a job runs, a train moves along its line, as far as the job probably is. `routesOf` counts where everything goes, and its tests keep lines away from stops they do not belong to. `public/kinds.js` guesses from a job's name which picture its stop gets. Before the first run, the first page plays an example on the same map. `public/tracks.js` draws when each job ran, and when the rest will probably run.
 
 ## UI SDK
 

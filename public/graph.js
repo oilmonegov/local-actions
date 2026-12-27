@@ -1,5 +1,6 @@
 import { h } from './dom.js';
 import { stateOf, words } from './icons.js';
+import { kindOf, pictureOf } from './kinds.js';
 import { sayJob } from './say.js';
 import { spent } from './time.js';
 
@@ -122,151 +123,257 @@ export function stopsBefore(job, jobs) {
 
 const START = 'start';
 
-/** Where each stop and each line goes. It only counts, and draws nothing. */
+/** A way of straight pieces, with its corners rounded. */
+function rounded(points, most = 20) {
+    const way = points.filter(([x, y], index) => !index || Math.hypot(x - points[index - 1][0], y - points[index - 1][1]) > 0.5);
+    const text = ([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+    const towards = ([x, y], [toX, toY], by) => {
+        const long = Math.hypot(toX - x, toY - y);
+
+        return [x + ((toX - x) / long) * by, y + ((toY - y) / long) * by];
+    };
+
+    let long = 0;
+    const d = way
+        .map((point, index) => {
+            const [before, after] = [way[index - 1], way[index + 1]];
+
+            if (before) {
+                long += Math.hypot(point[0] - before[0], point[1] - before[1]);
+            }
+
+            if (!before || !after) {
+                return `${before ? 'L' : 'M'}${text(point)}`;
+            }
+
+            const by = Math.min(most, Math.hypot(point[0] - before[0], point[1] - before[1]) / 2, Math.hypot(point[0] - after[0], point[1] - after[1]) / 2);
+
+            const [start, end] = [towards(point, before, by), towards(point, after, by)];
+            // A round corner is shorter than a sharp one: about a third of the way from the chord to the corner.
+            long -= (2 * by - Math.hypot(end[0] - start[0], end[1] - start[1])) / 3;
+
+            return `L${text(start)}Q${text(point)} ${text(end)}`;
+        })
+        .join('');
+
+    return { d, long };
+}
+
+/**
+ * Where each stop and each line goes. It only counts, and draws nothing.
+ *
+ * Jobs that need the same jobs share a junction: all lines come together there and part again, so none has to cross.
+ * The map is laid out along its way ("on") and across it ("off"); upright, the two change places.
+ */
 export function routesOf(jobs, width) {
     const columns = columnsOf(jobs);
     const isUpright = width < NARROW;
     const most = Math.max(1, ...columns.map(({ length }) => length));
+    const isTight = !isUpright && most > 8;
     const places = new Map();
-    let size;
-    let bend;
+    const groups = new Map();
 
-    if (isUpright) {
-        const lane = Math.min(30, 130 / Math.max(1, most - 1));
-        const [ROW, GAP] = [54, 26];
-        let y = 26;
-        places.set(START, { x: 20, y, column: -1 });
-        y += ROW + GAP;
-        columns.forEach((column, index) => {
-            column.forEach((job, row) => {
-                places.set(job.id, { x: 20 + row * lane, y, column: index });
-                y += ROW;
-            });
-            y += GAP;
-        });
-        size = { width, height: y - GAP - 20, label: 20 + (most - 1) * lane + 34 };
-        bend = GAP + ROW - 36;
-    } else {
-        const row = most > 8 ? 58 : most > 4 ? 84 : 108;
-        const EDGE = 92;
-        const pitch = Math.max(178, Math.min(720, (width - 2 * EDGE) / columns.length));
-        const height = Math.max(most, 1.6) * row;
-        const middle = height / 2 + 6;
-        places.set(START, { x: EDGE, y: middle, column: -1 });
-        columns.forEach((column, index) =>
-            column.forEach((job, place) =>
-                places.set(job.id, {
-                    x: EDGE + (index + 1) * pitch,
-                    y: middle + (place - (column.length - 1) / 2) * row,
-                    column: index,
-                }),
-            ),
-        );
-        size = { width: 2 * EDGE + columns.length * pitch, height: height + 12, label: Math.min(2 * EDGE + 30, pitch - 34) };
-        // All slants are alike, so that lines to the same stop become one.
-        bend = { pitch, quarter: row / 4 };
-    }
-
-    const lines = jobs.flatMap((job) => {
-        const before = stopsBefore(job, jobs).map(({ id }) => id);
-
-        return (before.length ? before : [START]).map((from) => {
-            const [one, other] = [places.get(from), places.get(job.id)];
-            // A line that passes other stops keeps to the side where none is in its way.
-            const isBlocked = [...places.values()].some(
-                ({ x, y, column }) =>
-                    column > one.column && column < other.column && Math.abs(isUpright ? x - one.x : y - one.y) < 8,
-            );
-
-            return { from, to: job.id, d: (isUpright ? upright : level)(one, other, bend, isBlocked, places) };
-        });
+    jobs.forEach((job) => {
+        const from = stopsBefore(job, jobs).map(({ id }) => id);
+        const key = from.length ? from.toSorted().join('+') : START;
+        groups.set(key, { from: from.length ? from : [START], to: [...(groups.get(key)?.to ?? []), job.id] });
     });
 
-    return { isUpright, isTight: !isUpright && most > 8, size, places, lines };
-}
+    const lane = Math.min(36, 150 / Math.max(1, most - 1));
+    const spot = isUpright ? (lane < 20 ? 14 : lane < 30 ? 26 : 38) : isTight ? 28 : 52;
+    const clear = spot / 2 + (spot < 20 ? 4 : 7);
+    // The words of a stop stand below it.
+    const below = isUpright ? clear + 2 : isTight ? clear + 16 : spot / 2 + 50;
+    let size;
+    let pitch = 0;
 
-/** Straight on, a slant half way between two columns, and straight on again, as on the map of an underground. */
-function level(from, to, { pitch, quarter }, isEarly) {
-    if (Math.abs(from.y - to.y) < 1) {
-        return `M${from.x} ${from.y}H${to.x}`;
+    if (isUpright) {
+        const ROW = 60;
+        let on = 34;
+        places.set(START, { on, off: 26, column: -1 });
+        columns.forEach((column, index) => {
+            const isJoined = [...groups.values()].some(({ from, to }) => from.length > 1 && to.some((id) => column.some((job) => job.id === id)));
+            on += ROW + (isJoined ? 84 : 34);
+            column.forEach((job, row) => places.set(job.id, { on: on + row * ROW, off: 26 + row * lane, column: index }));
+            on += (column.length - 1) * ROW;
+        });
+        size = { width, height: on + 34, label: 26 + (most - 1) * lane + spot / 2 + 18 };
+    } else {
+        const ROW = isTight ? 62 : most > 4 ? 112 : 126;
+        const EDGE = 92;
+        pitch = Math.max(196, Math.min(720, (width - 2 * EDGE) / columns.length));
+        const across = Math.max(most, 1.5) * ROW;
+        const middle = across / 2 - (isTight ? 0 : 14);
+        places.set(START, { on: EDGE, off: middle, column: -1 });
+        columns.forEach((column, index) =>
+            column.forEach((job, place) =>
+                places.set(job.id, { on: EDGE + (index + 1) * pitch, off: middle + (place - (column.length - 1) / 2) * ROW, column: index }),
+            ),
+        );
+        size = { width: 2 * EDGE + columns.length * pitch, height: across + 8, label: Math.min(2 * EDGE + 30, pitch - 34) };
     }
 
-    const middle = isEarly ? from.x + pitch / 2 : to.x - pitch / 2;
-    const down = Math.sign(to.y - from.y);
-    const slant = Math.min(quarter, pitch / 5);
+    const stops = [...places.values()];
+    const isFree = (off, from, to) => stops.every((one) => one.column <= from || one.column >= to || off < one.off - clear - 2 || off > one.off + below);
+    const draw = (points) => rounded(points.map(([on, off]) => (isUpright ? [off, on] : [on, off])), isUpright ? 14 : 20);
+    const edgeOf = (column, side) => side * Math.max(...stops.filter((one) => one.column === column).map(({ on }) => side * on));
 
-    return `M${from.x} ${from.y}H${middle - slant}L${middle} ${from.y + down * slant}V${to.y - down * slant}L${middle + slant} ${to.y}H${to.x}`;
-}
+    /** From one place to another. Past other columns it takes a height on which nobody stands. */
+    const way = (from, to, bendAt, isOut) => {
+        const start = [from.on + from.clear, from.off];
+        const end = [to.on - to.clear, to.off];
+        const slant = (one, other, near) => {
+            const long = Math.abs(other - one);
+            const room = Math.max(12, isUpright ? 30 : pitch * 0.24);
 
-function upright(from, to, bend, isEarly, places) {
-    if (Math.abs(from.x - to.x) < 1) {
-        return `M${from.x} ${from.y}V${to.y}`;
+            return near[1] === 'out' ? [near[0], near[0] + Math.min(long, room)] : [near[0] - Math.min(long, room), near[0]];
+        };
+
+        if (to.column - from.column <= 1 || isFree(from.off, from.column, to.column)) {
+            const [a, b] = slant(from.off, to.off, [bendAt, isOut ? 'out' : 'in']);
+
+            return draw([start, [a, from.off], [b, to.off], end]);
+        }
+
+        const heights = stops.map(({ off }) => off).flatMap((off) => [off, off - clear - 10, off + below + 6]);
+        const free = heights.filter((off) => off > 8 && isFree(off, from.column, to.column)).sort((one, other) => Math.abs(one - from.off) - Math.abs(other - from.off))[0] ?? from.off;
+        const leave = slant(from.off, free, [edgeOf(from.column, 1) + clear + 8, 'out']);
+        const back = slant(free, to.off, [bendAt, isOut ? 'out' : 'in']);
+
+        return draw([start, [leave[0], from.off], [leave[1], free], [back[0], free], [back[1], to.off], end]);
+    };
+
+    const lines = [];
+    const junctions = [];
+
+    for (const [key, { from, to }] of groups) {
+        const targets = to.map((id) => ({ id, clear, ...places.get(id) }));
+        const sources = from.map((id) => ({ id, clear: id === START ? 17 : clear, ...places.get(id) }));
+        const last = Math.max(...sources.map(({ column }) => column));
+        const first = Math.min(...targets.map(({ column }) => column));
+        const [left, right] = [edgeOf(last, 1), edgeOf(first, -1)];
+
+        if (sources.length === 1) {
+            const [source] = sources;
+            const bendAt = isUpright ? left + clear + 4 : source.on + pitch * 0.34;
+            targets.forEach((target) => lines.push({ from: source.id, to: target.id, isLast: true, shared: targets.length > 1 ? bendAt - source.on - source.clear : 0, ...way(source, target, bendAt, true) }));
+            continue;
+        }
+
+        const offs = [...sources, ...targets].map(({ off }) => off);
+        const joint = { id: `joint-${key}`, column: last + 0.5, clear: 9, on: isUpright ? (left + right) / 2 : left + pitch * 0.5, off: targets.length === 1 ? targets[0].off : (Math.min(...offs) + Math.max(...offs)) / 2 };
+
+        while (junctions.some(({ on, off }) => Math.abs(on - joint.on) < 20 && Math.abs(off - joint.off) < 26)) {
+            joint.off += 28;
+        }
+
+        junctions.push({ ...joint, from });
+        sources.forEach((source) => lines.push({ from: source.id, to: joint.id, isLast: false, shared: 0, ...way(source, joint, joint.on - 13, false) }));
+        targets.forEach((target) => lines.push({ from: joint.id, to: target.id, isLast: true, shared: 4, ...way(joint, target, joint.on + 13, true) }));
     }
 
-    const all = [...places.values()];
-    const end = isEarly
-        ? Math.min(...all.filter(({ column }) => column === from.column + 1).map(({ y }) => y)) - 18
-        : Math.min(...all.filter(({ column }) => column === to.column).map(({ y }) => y)) - 18;
-    const start = end - bend;
+    if (!isUpright) {
+        const lowest = Math.max(...lines.flatMap(({ d }) => [...d.matchAll(/[\d.]+ ([\d.]+)/g)].map(([, y]) => Number(y))));
+        size.height = Math.max(size.height, lowest + 14);
+    }
 
-    return `M${from.x} ${from.y}V${start}C${from.x} ${start + bend / 2} ${to.x} ${end - bend / 2} ${to.x} ${end}V${to.y}`;
+    const seen = ({ on, off, ...more }) => ({ ...more, x: isUpright ? off : on, y: isUpright ? on : off });
+
+    return { isUpright, isTight, size, spot, lines, junctions: junctions.map(seen), places: new Map([...places].map(([id, place]) => [id, seen(place)])) };
 }
 
 const signs = {
-    success: 'm10.5 16.5 4 4 7.5-9',
-    failure: 'm11.5 11.5 9 9m0-9-9 9',
-    held: 'M13 11.5v9M19 11.5v9',
-    cancelled: 'M12.5 12.5h7v7h-7z',
-    skipped: 'M11 16h10',
+    success: 'm5 8.3 2.2 2.2L11.2 6',
+    failure: 'm5.5 5.5 5 5m0-5-5 5',
+    held: 'M6.3 5.5v5M9.7 5.5v5',
+    cancelled: 'M6 6h4v4H6z',
+    skipped: 'M5 8h6',
 };
 
-const spot = (state) =>
+/** A picture of what the job does, a ring that fills up as it gets on, and a sign for how it went. */
+const platform = (state, picture) =>
     h(
         'span',
-        { class: 'platform', 'data-key': `platform-${state}`, role: 'img', 'aria-label': words[state] },
-        signs[state] ? h('svg', { viewBox: '0 0 32 32', 'aria-hidden': 'true' }, h('path', { d: signs[state], pathLength: 1 })) : h('i', {}),
+        { class: 'platform', 'data-key': `platform-${state}`, role: 'img', 'aria-label': words[state] ?? null },
+        h('svg', { class: 'picture', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: picture })),
+        signs[state] ? h('svg', { class: 'sign', viewBox: '0 0 16 16', 'aria-hidden': 'true' }, h('path', { d: signs[state], pathLength: 1 })) : null,
     );
 
-/** Drawn first to last: what needs the eye lies on top. */
-const layers = ['idle', 'skipped', 'cancelled', 'held', 'success', 'in_progress', 'failure'];
+const began = ['success', 'failure', 'in_progress'];
 
 export function graph(run, { base, width = 1100 } = {}) {
     const jobs = folded(run.jobs);
-    const { isUpright, isTight, size, places, lines } = routesOf(jobs, width);
-    const states = new Map(jobs.map((job) => [job.id, job.status === 'queued' && !job.held ? 'idle' : stateOf(job)]));
-    const drawn = lines
-        .map((line) => ({ ...line, state: states.get(line.to) }))
-        .sort((one, other) => layers.indexOf(one.state) - layers.indexOf(other.state));
-    const at = (id) => {
-        const { x, y } = places.get(id);
+    const { isUpright, isTight, size, spot, places, lines, junctions } = routesOf(jobs, width);
+    const known = new Map(
+        jobs.map((job) => {
+            const over = job.legs?.filter(({ status }) => status === 'completed').length;
 
-        return `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;--x:${x.toFixed(1)}px`;
-    };
+            return [job.id, { state: stateOf(job), done: job.legs ? (over / job.legs.length) * 100 : progressOf(job, run.typical), over }];
+        }),
+    );
+    const isPassed = (id) => id === START || known.get(id)?.state === 'success';
+    /** A line to a job looks like that job; a line to a junction like the job it comes from. */
+    const stateOfLine = ({ from, to, isLast }) => (isLast ? known.get(to).state : isPassed(from) ? 'success' : known.get(from).state === 'failure' ? 'failure' : 'queued');
+    const at = ({ x, y, column }) => `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;--x:${x.toFixed(1)}px;--column:${column + 1}`;
+    const TRAIN = isUpright || isTight ? 15 : 21;
+    const drawn = lines.map((line) => {
+        const state = stateOfLine(line);
+        // A train sets out where its line is its own, and stops in front of the platform.
+        const begin = Math.min(line.long * 0.5, line.shared + TRAIN + 12);
+        const reached = begin + ((line.long - TRAIN - begin) * (known.get(line.to)?.done ?? 100)) / 100;
+
+        return { ...line, key: `${line.from}>${line.to}`, state, done: state === 'in_progress' ? reached : line.long + 2 };
+    });
+    const order = (state) => began.indexOf(state);
 
     return h(
         'section',
-        { class: `map${isUpright ? ' upright' : ''}${isTight ? ' tight' : ''}`, 'aria-label': 'The jobs of this run, and what each waits for', tabindex: '0' },
+        { class: `map${isUpright ? ' upright' : ''}${isTight ? ' tight' : ''}${spot < 20 ? ' dots' : ''}`, 'aria-label': 'The jobs of this run, and what each waits for', tabindex: '0' },
         h(
             'div',
-            { class: 'canvas', style: `width:${size.width.toFixed(0)}px;height:${size.height.toFixed(0)}px;--label:${size.label.toFixed(0)}px` },
+            { class: 'canvas', style: `width:${size.width.toFixed(0)}px;height:${size.height.toFixed(0)}px;--label:${size.label.toFixed(0)}px;--spot:${spot}px` },
             h(
                 'svg',
                 { class: 'lines', width: size.width.toFixed(0), height: size.height.toFixed(0), 'aria-hidden': 'true' },
-                drawn.map(({ from, to, d, state }) => h('path', { 'data-key': `${from}-${to}`, class: `line-of is-${state}`, d })),
-                // One train for each job: lines that share a stretch would show two there.
-                drawn.filter(({ state, to }, index) => state === 'in_progress' && drawn.findIndex((one) => one.to === to) === index).map(({ from, to, d }) => h('path', { 'data-key': `train-${from}-${to}`, class: 'train', d })),
+                h('g', { 'data-key': 'beds' }, drawn.map(({ key, d, state }) => h('path', { 'data-key': key, class: `bed is-${state}`, d }))),
+                h(
+                    'g',
+                    { 'data-key': 'done' },
+                    drawn
+                        .filter(({ state }) => began.includes(state))
+                        .sort((one, other) => order(one.state) - order(other.state))
+                        .map(({ key, d, state, done }) =>
+                            h('path', { 'data-key': key, class: `rail is-${state}`, d, style: `--done:${done.toFixed(1)}` }),
+                        ),
+                ),
+                h(
+                    'g',
+                    { 'data-key': 'light' },
+                    drawn
+                        .filter(({ state }) => state === 'in_progress')
+                        .map(({ key, d, done }) => h('path', { 'data-key': key, class: 'light', d, style: `--done:${done.toFixed(1)}` })),
+                ),
             ),
+            junctions.map((joint) => h('i', { class: `joint${joint.from.every(isPassed) ? ' is-success' : ''}`, 'data-key': joint.id, style: at(joint) })),
+            // The train of a job stands as far along its line as the job is.
+            drawn
+                .filter(({ isLast, state }) => isLast && state === 'in_progress')
+                .map(({ to, d, done }) =>
+                    h(
+                        'span',
+                        { class: 'train is-in_progress', 'data-key': `train-${to}`, 'aria-hidden': 'true', style: `offset-path:path('${d}');offset-distance:${done.toFixed(1)}px` },
+                        [1, 2, 3].map(() => h('i')),
+                    ),
+                ),
             h(
                 'div',
-                { class: 'halt begin', 'data-key': START, style: at(START) },
-                h('span', { class: 'platform' }),
-                h('span', { class: 'name' }, h('strong', {}, triggerOf(run))),
-                h('small', {}, run.base ? `into ${run.base}` : run.branch),
+                { class: 'halt begin', 'data-key': START, style: at(places.get(START)) },
+                platform('begin', pictureOf(run.base || run.event === 'pull_request' ? 'pull' : 'push')),
+                h('span', { class: 'words' }, h('strong', {}, triggerOf(run)), h('small', {}, run.base ? `into ${run.base}` : run.branch)),
             ),
             jobs.map((job) => {
-                const state = stateOf(job);
+                const { state, done, over } = known.get(job.id);
                 const said = sayJob(job);
-                const done = job.legs?.filter(({ status }) => status === 'completed').length;
 
                 return h(
                     base ? 'a' : 'div',
@@ -274,18 +381,22 @@ export function graph(run, { base, width = 1100 } = {}) {
                         class: `halt is-${state}`,
                         'data-key': job.id,
                         href: base ? `${base}/jobs/${encodeURIComponent(job.first ?? job.id)}` : null,
-                        style: `${at(job.id)};--done:${(job.legs ? (done / job.legs.length) * 100 : progressOf(job, run.typical)).toFixed(1)}%`,
+                        style: `${at(places.get(job.id))};--done:${done.toFixed(1)}%`,
                         title: `${job.name}: ${said}`,
                     },
-                    spot(state),
-                    h('span', { class: 'name' }, h('strong', {}, job.name)),
-                    job.legs
-                        ? h(
-                              'span',
-                              { class: 'legs', role: 'img', 'aria-label': `${done} of ${job.legs.length} done` },
-                              job.legs.map((leg) => h('i', { class: `is-${stateOf(leg)}`, title: `${leg.name}: ${words[stateOf(leg)]}` })),
-                          )
-                        : h('small', {}, [state === 'queued' ? 'Waits' : state === 'held' ? 'Waits for room' : said, ['success', 'in_progress'].includes(state) ? spent(job) : null].filter(Boolean).join(', ')),
+                    platform(state, pictureOf(kindOf(job))),
+                    h(
+                        'span',
+                        { class: 'words' },
+                        h('strong', {}, job.name),
+                        job.legs
+                            ? h(
+                                  'span',
+                                  { class: 'legs', role: 'img', 'aria-label': `${over} of ${job.legs.length} done` },
+                                  job.legs.map((leg) => h('i', { class: `is-${stateOf(leg)}`, title: `${leg.name}: ${words[stateOf(leg)]}` })),
+                              )
+                            : h('small', {}, [state === 'queued' ? 'Waits' : state === 'held' ? 'Waits for room' : said, ['success', 'in_progress'].includes(state) ? spent(job) : null].filter(Boolean).join(', ')),
+                    ),
                 );
             }),
         ),

@@ -5,6 +5,7 @@ import { graph, triggerOf } from './graph.js';
 import { icon, stateOf, words } from './icons.js';
 import { detail, list, plural, sayComputer, verdict } from './say.js';
 import { ago, size, spent } from './time.js';
+import { EXAMPLE_LASTS, exampleAt } from './states.js';
 import { print, tracks } from './tracks.js';
 
 /* The first page: what runs now, what waits, how the computer is doing, and what ran before. */
@@ -54,6 +55,8 @@ function idle(last, width, { onRerun }) {
                 h('h2', {}, 'Push a branch, and it is checked here'),
                 h('p', { class: 'about' }, h('span', {}, 'Your workflows run on this computer the way GitHub would run them. Press New run to start with a branch you have.')),
             ),
+            h('p', { class: 'more-words' }, 'It will look like this. These jobs are only drawn.'),
+            graph(exampleAt(Date.now() - (Date.now() % (EXAMPLE_LASTS + 3_000))), { width }),
         );
     }
 
