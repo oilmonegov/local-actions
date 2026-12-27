@@ -224,7 +224,7 @@ const causes = [
     [/no matching manifest for linux\/arm64|exec format error/i, 'It needs an Intel machine, and this computer has an ARM one.', 'Use an image that is made for both, or let GitHub run this one.'],
     [/Bad credentials|HTTP 401|Input required and not supplied: (github-)?token/i, 'It needs a token or a secret.', 'Jobs get none here unless you put them in .local-actions/secrets.env.'],
     [/(?:\bsh: |bash: |line )(?:line )?(?:\d+: )?([\w.-]+): (?:command )?not found|^([\w.-]+): command not found/m, (tool) => `The machine has no “${tool}”.`, 'GitHub has more tools ready than this machine. Install it in a step, or put it in .local-actions/machine.Dockerfile.'],
-    [/ENOTFOUND|EAI_AGAIN|Could not resolve host|Temporary failure in name resolution|ETIMEDOUT/, 'It could not reach the internet.', 'See if you are online, and run it again.'],
+    [/ENOTFOUND|EAI_AGAIN|Could not resolve host|Temporary failure in name resolution|ETIMEDOUT|Resolving timed out|Connect(ion)? ?Timeout ?Error|dial tcp .*i\/o timeout/i, 'It could not reach the internet.', 'See if you are online, and run it again.'],
 ];
 
 /** @returns {{what: string, todo: string} | null} */

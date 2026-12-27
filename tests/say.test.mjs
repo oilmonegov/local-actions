@@ -66,6 +66,10 @@ test('known causes are explained, and nothing is guessed', () => {
     assert.equal(what("exitcode '137': failure"), 'It ran out of memory.');
     assert.match(what('Cannot connect to the Docker daemon at unix:///var/run/docker.sock'), /Docker/);
     assert.match(what('getaddrinfo EAI_AGAIN registry.npmjs.org'), /internet/);
+    for (const line of ['curl: (28) Resolving timed out after 10000 milliseconds', 'dial tcp 140.82.121.5:443: i/o timeout', 'ConnectTimeoutError: Connect Timeout Error']) {
+        assert.match(what(line), /internet/);
+    }
+
     assert.equal(what('AssertionError: expected 1 to be 2', "exitcode '1': failure"), null);
     assert.equal(what('Error: 404: page not found'), null);
     assert.equal(what('User: not found'), null);

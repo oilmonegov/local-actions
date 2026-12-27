@@ -34,7 +34,17 @@ You work as you always do. Each branch you push is checked, merged into the bran
 
 Logs are drawn as what they are: tests as a wall you can take in at once, results as numbers, and “it should be” against “it was”. Press **As written** for the exact text, and **Find in this log** to search it.
 
-Only commits are checked, never changes you have not committed. `check` ends with 0 only when all passed, so it fits in a git hook or a script.
+Only commits are checked, never changes you have not committed. `check` says what is wrong, and ends with 0 only when all passed, so it fits in a git hook or a script.
+
+## Work with AI agents
+
+Claude, Codex, Gemini, Grok, Cursor or any other: an agent that can run a command can use it, with nothing to set up.
+
+```sh
+local-actions add agents    # a short note in AGENTS.md, so that every agent knows
+```
+
+`local-actions check` starts by itself, waits, and prints what broke, why, and the end of the log. Each ending has its own exit code, and `--json` gives the same as data. The [guide for agents](docs/agents.md) is also in the command: `local-actions guide`.
 
 ## Tell your team
 

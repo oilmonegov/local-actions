@@ -128,6 +128,20 @@ test('for pull requests, it checks each new commit against its own base, and lea
     assert.deepEqual(store.runs.map(({ pull, base }) => [pull, base]), [[4, 'release'], [4, 'release']]);
 });
 
+test('who asks again for a commit that still waits gets the same run', async (t) => {
+    const { runner, store } = await setUp(t);
+    const [first] = await runner.requestByHand({ branch: 'main' });
+    const [again] = await runner.requestByHand({ branch: 'main' });
+    const [part] = await runner.requestByHand({ branch: 'main', file: first.file, jobs: ['a'] });
+
+    assert.equal(again.number, first.number);
+    assert.notEqual(part.number, first.number);
+    await runner.cancel(first);
+    const [fresh] = await runner.requestByHand({ branch: 'main' });
+    assert.ok(fresh.number > part.number, 'one that was stopped is not joined');
+    assert.equal(store.runs.length, 3);
+});
+
 test('jobs can be chosen by hand, with what they need, and then do not speak for the whole', async (t) => {
     const { runner } = await setUp(t);
     const [run] = await runner.requestByHand({ branch: 'main', file: '.github/workflows/ci.yml', jobs: ['b'] });

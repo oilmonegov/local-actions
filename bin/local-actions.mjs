@@ -3,9 +3,11 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { platform } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
+import { addNote, answerOf, exitOf, exits, guide, problemsOf, problemsText, shorten } from '../lib/answer.mjs';
 import { addCheck, listChecks } from '../lib/checks.mjs';
 import { findRepository, isConfigured, isJobs, readConfig } from '../lib/config.mjs';
 import { parseRemote } from '../lib/github.mjs';
+import { plainOf } from '../public/blocks.js';
 import { down, findContainer, keepChoices, readChoices, remove, up, version } from '../lib/launch.mjs';
 
 const usage = `Local Actions ${version}: your GitHub Actions workflows, on this computer.
@@ -26,14 +28,26 @@ Usage: local-actions [command]     (inside a git repository)
       --workflow <file>   One workflow, like ci.yml
       --job <name>        Only this job, with what it needs. Can be given more than once
       --wait              Wait, and answer 0 only when all passed
-  check [branch]        run --wait
+  check [branch]        run --wait. It starts Local Actions if it is not on, and says what is wrong
+      --timeout <s>       Wait at most this many seconds
+  wait [run]            Go on waiting for a run
+  show [run]            How a run stands, and what is wrong (the last of this branch if none is named)
+  log [run]             The log of what failed. --job, --step, --lines <n>, --find <text>
+  rerun <run>           Run it again. --failed: only what failed
+  cancel <run>          Stop a run
   status                The last runs
+      --json              For all of these: one JSON object on standard output
   report <run>          Tell GitHub about a run (--print only shows the text)
   pause, resume         Hold the queue, or let it go on
   add [check]           Copy a ready-made check into this repository. Without a name: which there are
+  add agents            Tell AI agents about it in AGENTS.md
+  guide                 How AI agents use it
+  --help, --version     This text, or which version it is
   logs                  What the runner itself says
   down                  Stop it. Runs and downloads are kept
   remove                Stop it, and remove its runs and downloads (--yes to not be asked)
+
+Answers: 0 passed, 1 failed, 2 wrong command, 3 still running, 4 nothing could be checked
 `;
 
 const say = (text) => console.error(text);
@@ -55,6 +69,12 @@ const { values: options, positionals } = (() => {
                 workflow: { type: 'string' },
                 job: { type: 'string', multiple: true },
                 wait: { type: 'boolean' },
+                timeout: { type: 'string' },
+                json: { type: 'boolean' },
+                step: { type: 'string' },
+                lines: { type: 'string' },
+                find: { type: 'string' },
+                failed: { type: 'boolean' },
                 print: { type: 'boolean' },
                 yes: { type: 'boolean' },
                 help: { type: 'boolean', short: 'h' },
@@ -63,7 +83,7 @@ const { values: options, positionals } = (() => {
         });
     } catch (error) {
         say(`${error.message}\n\n${usage}`);
-        process.exit(2);
+        process.exit(exits.usage);
     }
 })();
 const [command = 'up', argument] = positionals;
@@ -157,7 +177,7 @@ async function ask(url, path, body) {
     return data;
 }
 
-async function start() {
+async function start(print = (text) => console.log(text)) {
     const from = repository();
     const config = readConfig(from.root);
     const jobs = options.jobs === 'auto' ? 'auto' : options.jobs ? Number(options.jobs) : undefined;
@@ -212,7 +232,7 @@ async function start() {
     }
 
     keepChoices(from, { watch: watching, report, github: isWithGitHub });
-    console.log(`${isNew ? 'Local Actions is on' : 'Local Actions is already on'} ${url}`);
+    print(`${isNew ? 'Local Actions is on' : 'Local Actions is already on'} ${url}`);
 
     if (report) {
         say('Runs are reported to GitHub under your name. "up --no-report" ends that.');
@@ -227,29 +247,144 @@ async function start() {
     }
 }
 
-async function run(isWaiting) {
-    const url = address(repository());
-    const file = options.workflow && (await findWorkflow(url, options.workflow));
-    const pull = options.pull ? Number(options.pull) : undefined;
-    const runs = await ask(url, 'runs', {
-        ...(pull ? { pull } : { branch: argument ?? git('branch', '--show-current') }),
-        ...(file ? { file } : {}),
-        ...(options.job ? { jobs: options.job } : {}),
-    });
+/** Its address. It is started when it is not on, so that one command is enough. */
+async function ready() {
+    const from = repository();
+    const found = findContainer(from);
 
-    for (const { number, workflow } of runs) {
-        console.log(`Run ${number} (${workflow}): ${url.replace('127.0.0.1', 'localhost')}/#/runs/${number}`);
+    if (found?.isRunning) {
+        return `http://127.0.0.1:${found.port}`;
+    }
+
+    say('Local Actions is not on yet. Starting it. The first time takes some minutes.');
+    await start(say);
+
+    return address(from);
+}
+
+const branchHere = () => {
+    // Says so when this is no repository at all.
+    repository();
+    const branch = git('branch', '--show-current');
+
+    if (!branch) {
+        throw new Error('You are on no branch. Make one with "git switch -c <name>", or name a branch.');
+    }
+
+    return branch;
+};
+
+const tell = (answer) => options.json && console.log(JSON.stringify(answer, null, 2));
+
+/** What is left out of a check, because only commits are checked. */
+function uncommitted() {
+    const isOther = argument && argument !== git('branch', '--show-current');
+
+    return options.pull || isOther ? 0 : git('status', '--porcelain').split('\n').filter(Boolean).length;
+}
+
+async function run(isWaiting) {
+    const pull = options.pull === undefined ? undefined : numberOf(options.pull);
+    const branch = pull ? undefined : (argument ?? branchHere());
+    const url = await ready();
+    const left = uncommitted();
+
+    if (left) {
+        say(`Not checked: ${left} changed ${left === 1 ? 'file that is' : 'files that are'} not committed.`);
+    }
+
+    const file = options.workflow || options.job ? await findWorkflow(url, options.workflow) : null;
+    const runs = await ask(url, 'runs', { ...(pull ? { pull } : { branch }), ...(file ? { file } : {}), ...(options.job ? { jobs: options.job } : {}) });
+
+    if (!runs.length) {
+        throw new Error('No workflow starts for this, so nothing was checked.');
+    }
+
+    if (!options.json) {
+        runs.forEach(({ number, workflow }) => console.log(`Run ${number} (${workflow}): ${url.replace('127.0.0.1', 'localhost')}/#/runs/${number}`));
     }
 
     if (isWaiting) {
-        const passed = await Promise.all(runs.map(({ number }) => follow(url, number)));
-        process.exitCode = passed.every(Boolean) ? 0 : 1;
+        await waitFor(url, runs.map(({ number }) => number), left);
+    } else {
+        tell({ runs: runs.map((one) => answerOf(one, url)), uncommitted: left });
     }
 }
 
+/** Follows runs to their end, or until the time is up, and says what is wrong. */
+async function waitFor(url, numbers, left = 0) {
+    const until = options.timeout === undefined ? Infinity : Date.now() + numberOf(options.timeout) * 1000;
+    const runs = await Promise.all(numbers.map((number) => follow(url, number, until)));
+    const finished = runs.every(({ status }) => status === 'completed');
+    const answers = await Promise.all(runs.map((one) => answerWith(url, one)));
+    process.exitCode = exitOf(runs);
+    tell({ passed: process.exitCode === exits.passed, finished, uncommitted: left, runs: answers });
+
+    if (!options.json) {
+        answers.filter(({ problems }) => problems).forEach(({ run: number, problems }) => console.log(problemsText(number, problems)));
+    }
+
+    if (!finished) {
+        say(`Still running. Go on with: ${runs.filter(({ status }) => status !== 'completed').map(({ number }) => `local-actions wait ${number}`).join(' ; ')}`);
+    }
+
+    if (process.exitCode === exits.error) {
+        say('Nothing was checked: these jobs need a machine that is not here, like macOS or Windows.');
+    }
+}
+
+const readLog = (url, number) => async (job, step, limit) => (await ask(url, `runs/${number}/log?${new URLSearchParams({ job, step, limit })}`)).lines;
+
+const answerWith = async (url, one) => answerOf(one, url, await problemsOf(one, readLog(url, one.number)));
+
+function numberOf(text) {
+    const number = Number(text);
+
+    if (!Number.isInteger(number) || number < 1) {
+        throw Object.assign(new Error(`"${text}" is not a whole number from 1.`), { exit: exits.usage });
+    }
+
+    return number;
+}
+
+function runNamed() {
+    if (!argument) {
+        throw Object.assign(new Error('Which run? "local-actions status" lists them.'), { exit: exits.usage });
+    }
+
+    return numberOf(argument);
+}
+
+/** The run that is named, or the last one of this branch. */
+async function chosen(url) {
+    if (argument) {
+        return ask(url, `runs/${numberOf(argument)}`);
+    }
+
+    const branch = branchHere();
+    const last = (await ask(url, 'runs')).filter((one) => one.branch === branch).sort((one, other) => other.number - one.number)[0];
+
+    if (!last) {
+        throw new Error(`No run of ${branch} yet. Start one with "local-actions check".`);
+    }
+
+    return ask(url, `runs/${last.number}`);
+}
+
 async function findWorkflow(url, name) {
-    const branch = argument ?? git('branch', '--show-current');
-    const { workflows } = await ask(url, `choices?branch=${encodeURIComponent(options.pull ? '' : branch)}`);
+    const { workflows } = await ask(url, `choices?branch=${encodeURIComponent(options.pull ? '' : (argument ?? branchHere()))}`);
+
+    if (!name) {
+        // A job says by itself which workflow it is in, when only one has it.
+        const having = workflows.filter(({ jobs }) => options.job.every((job) => jobs.some(({ id, name: own }) => job === id || job === own)));
+
+        if (having.length !== 1) {
+            throw new Error(having.length ? `More than one workflow has that job. Add --workflow: ${having.map(({ file }) => file).join(', ')}.` : `No workflow has the job "${options.job.join('", "')}".`);
+        }
+
+        return having[0].file;
+    }
+
     const found = workflows.find(
         ({ file, name: own }) => [file, own, file.split('/').at(-1), file.split('/').at(-1).replace(/\.ya?ml$/, '')].includes(name),
     );
@@ -261,9 +396,10 @@ async function findWorkflow(url, name) {
     return found.file;
 }
 
-async function follow(url, number) {
+async function follow(url, number, until) {
     const told = new Map();
     let failures = 0;
+    const print = options.json ? say : (text) => console.log(text);
 
     while (true) {
         let found;
@@ -284,21 +420,22 @@ async function follow(url, number) {
                 told.set(job.id, state);
 
                 if (state !== 'queued') {
-                    console.log(`  ${marks[stateOf(job)]} ${job.name}${job.held ? ` ${state}` : ''}`);
+                    print(`  ${job.held ? marks.queued : marks[stateOf(job)]} ${job.name}${job.held ? ` ${state}` : ''}`);
                 }
             }
         }
 
         if (found?.status === 'completed') {
-            console.log(
-                `${marks[found.conclusion]} Run ${number}, ${found.workflow} on ${found.branch}@${found.headSha.slice(0, 7)}: ${found.conclusion}`,
-            );
+            print(`${marks[found.conclusion]} Run ${number}, ${found.workflow} on ${found.branch}@${found.headSha.slice(0, 7)}: ${found.conclusion}`);
 
-            // Skipped by its own conditions is fine. Skipped for want of a machine means that nobody looked.
-            return found.conclusion === 'success' || (found.conclusion === 'skipped' && !found.jobs.some(({ unsupported }) => unsupported));
+            return found;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        if (found && Date.now() >= until) {
+            return found;
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, Math.max(100, Math.min(2_000, until - Date.now()))));
     }
 }
 
@@ -308,22 +445,100 @@ const commands = {
     check: () => run(true),
     async status() {
         const url = address(repository());
+        const runs = (await ask(url, 'runs')).slice(0, 15);
 
-        for (const one of (await ask(url, 'runs')).slice(0, 15)) {
+        if (options.json) {
+            tell({ runs: runs.map((one) => answerOf(one, url)) });
+
+            return;
+        }
+
+        for (const one of runs) {
             console.log(
                 `${marks[stateOf(one)]} ${String(one.number).padStart(4)}  ${one.workflow}  ${one.branch}@${one.headSha.slice(0, 7)}`,
             );
         }
     },
-    async report() {
-        if (!argument) {
-            throw new Error('Which run? "local-actions status" lists them.');
+    async wait() {
+        const url = address(repository());
+        await waitFor(url, [(await chosen(url)).number]);
+    },
+    async show() {
+        const url = address(repository());
+        const one = await chosen(url);
+        const answer = await answerWith(url, one);
+
+        if (options.json) {
+            tell(answer);
+
+            return;
         }
 
+        console.log(`${marks[stateOf(one)]} Run ${one.number}, ${one.workflow} on ${one.branch}@${one.headSha.slice(0, 7)}: ${answer.state}\n  ${answer.url}`);
+        one.jobs.forEach((job) => console.log(`  ${job.held ? marks.queued : marks[stateOf(job)]} ${job.name}${job.held ? ` waits: ${job.held}` : ''}`));
+        console.log(problemsText(one.number, answer.problems ?? []));
+    },
+    async log() {
+        const url = address(repository());
+        const one = await chosen(url);
+        const limit = options.lines === undefined ? 200 : numberOf(options.lines);
+        const wanted = options.find?.toLowerCase();
+        const jobs = one.jobs.filter(({ id, name }) => !options.job || options.job.some((job) => job === id || job === name));
+
+        if (!jobs.length) {
+            throw new Error(`Run ${one.number} has no such job. It has: ${one.jobs.map(({ id }) => id).join(', ')}.`);
+        }
+
+        // Without a step: what is searched for is looked for in all of them, and else the ones that failed or run are shown.
+        const steps = jobs.flatMap((job) => job.steps.map((step) => ({ job, step })));
+        const found = options.step
+            ? steps.filter(({ step }) => step.key === options.step || step.name === options.step)
+            : steps.filter(({ step }) => (wanted || options.job ? step.lines > 0 : step.conclusion === 'failure' || step.status === 'in_progress'));
+        const logs = [];
+
+        for (const { job, step } of found) {
+            const lines = (await readLog(url, one.number)(job.id, step.key, wanted ? 50_000 : limit)).map(({ text }) => plainOf(text));
+            const kept = wanted ? lines.filter((line) => line.toLowerCase().includes(wanted)).slice(-limit) : lines;
+
+            if (kept.length) {
+                logs.push({ job: job.id, step: step.key, name: `${job.name}: ${step.name}`, lines: shorten(kept, 200_000) });
+            }
+        }
+
+        if (options.json) {
+            tell({ run: one.number, logs });
+        } else if (logs.length) {
+            logs.forEach(({ job, step, name, lines }) => console.log(`== ${name} (--job ${job} --step ${step})\n${lines.join('\n')}`));
+        } else {
+            const all = steps.filter(({ step }) => step.lines > 0).map(({ job, step }) => `  --job ${job.id} --step ${step.key}  ${step.name}`);
+            say(wanted ? `"${options.find}" is not in the logs of run ${one.number}.` : `Which step?\n${all.join('\n')}`);
+        }
+    },
+    async cancel() {
+        const url = address(repository());
+        const number = runNamed();
+        await ask(url, `runs/${number}/cancel`, {});
+        options.json ? tell({ cancelled: number }) : console.log(`Run ${number} is stopped.`);
+    },
+    async rerun() {
+        const url = address(repository());
+        const one = await ask(url, `runs/${runNamed()}/rerun`, { failedOnly: options.failed === true });
+
+        if (options.wait) {
+            await waitFor(url, [one.number]);
+
+            return;
+        }
+
+        options.json ? tell({ runs: [answerOf(one, url)] }) : console.log(`Run ${one.number} (${one.workflow}): ${url.replace('127.0.0.1', 'localhost')}/#/runs/${one.number}`);
+    },
+    guide: () => console.log(guide()),
+    async report() {
+        const number = runNamed();
         const url = address(repository());
 
         if (options.print) {
-            const response = await fetch(`${url}/api/runs/${Number(argument)}/report`);
+            const response = await fetch(`${url}/api/runs/${number}/report`);
             const text = await response.text();
 
             if (!response.ok) {
@@ -335,7 +550,7 @@ const commands = {
             return;
         }
 
-        const report = await ask(url, `runs/${Number(argument)}/report`, {});
+        const report = await ask(url, `runs/${number}/report`, {});
 
         if (report.state !== 'sent') {
             throw new Error(report.message);
@@ -354,7 +569,15 @@ const commands = {
     add() {
         if (!argument) {
             listChecks().forEach(({ name, about }) => console.log(`  ${name.padEnd(18)}${about}`));
+            console.log(`  ${'agents'.padEnd(18)}A note in AGENTS.md, so that AI agents know how to run the checks`);
             console.log(`  ${'github-report'.padEnd(18)}The small GitHub workflow that shows reports as checks ("report": "check").`);
+
+            return;
+        }
+
+        if (argument === 'agents') {
+            const files = addNote(repository().root);
+            console.log(files.length ? `Wrote the note in ${files.join(' and ')}. Commit it, and every agent that works here knows.` : 'The note is there already.');
 
             return;
         }
@@ -394,11 +617,12 @@ try {
         console.log(usage);
     } else if (!commands[command]) {
         say(`There is no command "${command}".\n\n${usage}`);
-        process.exitCode = 2;
+        process.exitCode = exits.usage;
     } else {
         await commands[command]();
     }
 } catch (error) {
+    tell({ error: error.message });
     say(error.message);
-    process.exitCode = 1;
+    process.exitCode = error.exit ?? exits.error;
 }

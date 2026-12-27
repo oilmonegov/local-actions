@@ -14,6 +14,7 @@
         "machines",
         "checks",
         "templates",
+        "docs/agents.md",
         "server.mjs",
         "Dockerfile",
         ".dockerignore",
@@ -31,6 +32,7 @@
         "github-actions",
         "act",
         "ci",
+        "ai-agents",
         "docker",
         "local"
     ],
