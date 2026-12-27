@@ -98,7 +98,7 @@ Local Actions adds nothing to your repository by itself. What it knows is kept i
 
 ## Every day
 
-Most of the time you do nothing special. You push a branch, and Local Actions checks it in the background. As GitHub does for a pull request, it checks your branch **merged into the branch it goes to**, so you also find out when your work and that of somebody else do not fit together.
+Most of the time you do nothing special. You push a branch, and Local Actions checks it in the background. Workflows for pull requests check your branch **merged into the branch it goes to**, as they do on GitHub, so you also find out when your work and that of somebody else do not fit together.
 
 ### Check before you push
 
@@ -127,7 +127,7 @@ Tests: Run node --test
 
 Repair it, commit, and run `local-actions check` again. Changes that you have not committed are not checked. It warns you when there are any.
 
-If you push afterwards, the same commit is not checked a second time.
+If it passed and you push it afterwards, that commit is not checked a second time, unless the branch it goes to has changed in the meantime.
 
 ### What you will use most
 

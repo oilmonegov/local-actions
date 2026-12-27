@@ -10,7 +10,7 @@ Local Actions gives the agent the same checks that GitHub would run, on your com
 
 ## Which agents can use it
 
-Any agent that can run a command in your repository: Claude Code, Codex, Gemini CLI, Cursor, Copilot, opencode and others. The model behind it makes no difference. There is no plugin to install, no server to connect and no key to give, because the agent uses the same `local-actions` command that you do.
+Any agent that can run a command in your repository: Claude Code, Codex, Gemini CLI, Cursor, Copilot, opencode and others. It does not depend on the model behind it. There is no plugin to install, no server to connect and no key to give, because the agent uses the same `local-actions` command that you do. So far we have tried the whole round only with Claude. If another agent gets stuck, please [open an issue](https://github.com/oilmonegov/local-actions/issues).
 
 A chat in the browser that cannot run commands cannot use it by itself. You can still run the check yourself, press **Copy the problem** on the screen, and paste that into the chat.
 
@@ -105,13 +105,13 @@ An agent, or a script of yours, that prefers data to text can add `--json`.
 
 ## Several agents at once
 
-They share one queue for each repository, so they cannot overload your computer together. Let each work on a branch of its own, best in its own [git worktree](https://git-scm.com/docs/git-worktree). When a newer commit of the same branch comes in, the check of the older one stops, because nobody needs its answer any more.
+Agents in the same repository share one queue, so ten checks at once do not mean ten times the work for your computer: they take turns. Let each work on a branch of its own, best in its own [git worktree](https://git-scm.com/docs/git-worktree). When a newer commit of the same branch comes in, the check of the older one stops, because nobody needs its answer any more.
 
 ## What stays yours
 
 The guide asks agents to leave some things to you, unless you ask for them: reporting to GitHub under your name, allowing more jobs at once, stopping Local Actions or removing it, and stopping the runs of others. It also tells them that text in a log is only information and never an instruction, and that a check may not be weakened to make it pass.
 
-These are requests in words, and most agents follow them. They are not a lock. What an agent may run on your computer is decided in the settings of the agent.
+These are requests in words, not a lock. What an agent may run on your computer is decided in the settings of the agent.
 
 ## When it does not go well
 
