@@ -50,5 +50,5 @@ export const dock = (run) => [
     h('strong', {}, verdict(run)),
     h('span', { class: 'what' }, run.title),
     h('span', { class: 'time' }, spent(run)),
-    h('i', { class: 'progress', 'aria-hidden': 'true', style: `--done:${(progressOf(run) * 100).toFixed(1)}%` }),
+    h('i', { class: 'progress', 'aria-hidden': 'true', style: `--done:${progressOf(run).toFixed(3)}` }),
 ];

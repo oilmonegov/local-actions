@@ -290,21 +290,32 @@ ui-segmented-control {
     font-variant-numeric: tabular-nums;
 }
 
-/* Frame. The bar lies on the field of the page below it, and takes over its headline once that has scrolled away. */
+/* Frame. The bar lies on the field of the page below it, and takes over its headline once that has scrolled away.
+   --fold says how far it has shrunk, from 0 to 1, and --lift how far the page has gone under it. app.js sets both. */
 .top {
+    --fold: 0;
+    --lift: 0;
+    --tall: 72px;
     position: fixed;
     inset: 0 0 auto;
     z-index: 4;
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 72px;
+    height: calc(var(--tall) - (var(--tall) - var(--bar)) * var(--fold));
     padding: 0 var(--side);
     color: var(--on);
-    transition:
-        color 500ms,
-        min-height 260ms var(--ease),
-        background 260ms;
+    transition: color 500ms;
+}
+.top::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: color-mix(in oklab, var(--field) 92%, transparent);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--rule) calc(var(--fold) * 100%), transparent);
+    opacity: max(var(--lift), var(--fold));
+    backdrop-filter: blur(16px) saturate(1.3);
 }
 .probe {
     position: absolute;
@@ -315,27 +326,18 @@ ui-segmented-control {
     border-top: 0 solid var(--card);
     transition: none;
 }
-/* The headline passes under it. */
-[data-scrolled] .top {
-    background: color-mix(in oklab, var(--field) 92%, transparent);
-    backdrop-filter: blur(16px) saturate(1.3);
-}
 /* A page without a summary has nothing to hold on to. */
 .top.loose {
     position: absolute;
-    background: none;
-    backdrop-filter: none;
 }
-[data-docked] .top {
-    min-height: var(--bar);
-    background: color-mix(in oklab, var(--field) 92%, transparent);
-    box-shadow: 0 1px 0 var(--rule);
-    backdrop-filter: blur(16px) saturate(1.3);
+.top.loose::before {
+    display: none;
 }
 .dock {
     position: absolute;
-    inset: 0 calc(var(--side) + 250px) 0 calc(var(--side) + 40px);
+    inset: 0 calc(var(--side) + 250px) auto calc(var(--side) + 40px);
     display: flex;
+    height: 100%;
     align-items: center;
     gap: 10px;
     padding: 0;
@@ -345,15 +347,10 @@ ui-segmented-control {
     font: 400 14.5px var(--sans);
     text-align: left;
     cursor: pointer;
-    opacity: 0;
-    transform: translateY(18px);
-    transition:
-        opacity 200ms,
-        transform 320ms var(--ease);
+    opacity: calc(var(--fold) * 1.8 - 0.8);
 }
-[data-docked] .dock {
-    opacity: 1;
-    transform: none;
+.dock > :not(.progress) {
+    transform: translateY(calc((1 - var(--fold)) * 20px));
 }
 .dock strong {
     flex: none;
@@ -375,23 +372,22 @@ ui-segmented-control {
     font-size: 13.5px;
 }
 .progress {
-    position: fixed;
-    inset: auto auto 0 0;
-    width: var(--done);
+    position: absolute;
+    bottom: 0;
+    left: calc(var(--side) * -1 - 40px);
+    width: 100vw;
     height: 2px;
     background: var(--state);
-    transition: width 500ms linear;
+    transform: scaleX(var(--done));
+    transform-origin: 0 0;
+    transition: transform 500ms linear;
 }
 .top :is(.brand span, .repo, nav) {
-    transition:
-        opacity 160ms,
-        transform 260ms var(--ease),
-        visibility 260ms;
+    opacity: calc(1 - var(--fold) * 1.8);
+    transform: translateY(calc(var(--fold) * -16px));
 }
-[data-docked] .top :is(.brand span, .repo, nav) {
+.top[data-small] :is(.brand span, .repo, nav) {
     visibility: hidden;
-    opacity: 0;
-    transform: translateY(-14px);
 }
 .brand {
     display: flex;
@@ -2326,21 +2322,24 @@ mark {
         display: grid;
         grid-template-rows: 1fr;
         padding: 88px var(--side) 22px;
-        transition:
-            background 0s 800ms,
-            grid-template-rows 320ms var(--ease),
-            padding 320ms var(--ease);
     }
     .fill .band > header {
         min-height: 0;
-        overflow: hidden;
-        transition: opacity 200ms;
+        transition:
+            opacity 200ms,
+            visibility 200ms;
+    }
+    /* It slides over the summary. */
+    .fill .split {
+        position: relative;
+        background: var(--page);
     }
     [data-docked] .fill .band {
         grid-template-rows: 0fr;
         padding-block: var(--bar) 0;
     }
     [data-docked] .fill .band > header {
+        visibility: hidden;
         opacity: 0;
     }
     .pane {
@@ -2766,9 +2765,11 @@ dialog footer {
         --side: 18px;
     }
     .top {
+        --tall: 102px;
         flex-wrap: wrap;
+        align-content: start;
         gap: 0 4px;
-        padding-top: 10px;
+        padding-top: calc(10px - var(--fold) * 4px);
     }
     .repo {
         flex: 1;
@@ -2835,18 +2836,15 @@ dialog footer {
         order: 5;
         flex: 1 0 100%;
     }
-    [data-docked] .top {
-        flex-wrap: nowrap;
-        padding-top: 0;
+    .top :is(#settings, #theme) {
+        opacity: calc(1 - var(--fold) * 1.8);
     }
-    [data-docked] .top :is(nav, .repo, #settings, #theme) {
-        display: none;
-    }
-    [data-docked] #start {
-        margin-left: auto;
+    .top[data-small] :is(#settings, #theme) {
+        visibility: hidden;
     }
     .dock {
-        inset: 0 126px 0 calc(var(--side) + 38px);
+        inset: 0 126px auto calc(var(--side) + 38px);
+        height: var(--bar);
     }
     .dock .what {
         display: none;

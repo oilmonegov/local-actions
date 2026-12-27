@@ -324,28 +324,92 @@ function foldBy(pane) {
 
     if (docked && pane.scrollTop < 4) {
         setDocked(false);
+        glideTo(0);
     } else if (!docked && !isOurs && pane.scrollTop > 40 && pane.scrollHeight - pane.clientHeight > band.offsetHeight + 80) {
         setDocked(true);
+        glideTo(1);
     }
 }
 
-function setDocked(isDocked) {
-    root.toggleAttribute('data-docked', isDocked);
-    dockBar.inert = !isDocked;
+/* How far the bar has shrunk: 0 is whole, 1 is small. It glides to its goal, so that a coarse wheel looks even too. */
+let fold = 0;
+let goal = 0;
+let gliding = null;
+let resting = null;
+let wanted = null;
+
+function glideTo(next) {
+    goal = next;
+
+    if (calm.matches) {
+        cancelAnimationFrame(gliding);
+        gliding = null;
+        showFold(Math.round(goal));
+    } else if (gliding === null && goal !== fold) {
+        let before = performance.now();
+        const step = (now) => {
+            // After a slow frame it goes on from where it was, and does not skip ahead.
+            const left = (goal - fold) * Math.exp(-Math.min(32, Math.max(0, now - before)) / 60);
+            before = now;
+            showFold(Math.abs(left) < 0.002 ? goal : goal - left);
+            gliding = fold === goal ? null : requestAnimationFrame(step);
+        };
+        gliding = requestAnimationFrame(step);
+    }
 }
 
-/** Elsewhere the page scrolls, and the bar takes over once the headline is behind it. */
-function dockByPage() {
-    const header = route().page === 'states' ? null : main.querySelector('.band:not(.first) > header');
-    top.classList.toggle('loose', !header);
-    root.toggleAttribute('data-scrolled', window.scrollY > 6);
-    const pane = main.querySelector('.fill .pane');
+function showFold(now) {
+    fold = now;
+    top.style.setProperty('--fold', fold.toFixed(4));
+    top.toggleAttribute('data-small', fold > 0.5);
+    dockBar.inert = fold <= 0.5;
+}
 
-    if (pane && getComputedStyle(pane).overflowY === 'auto') {
+/** The page of a job gets its new layout at once, and glides from where it was: a long log is laid out only once. */
+function setDocked(isDocked) {
+    if (isDocked === 'docked' in root.dataset) {
         return;
     }
 
-    setDocked(Boolean(header) && header.getBoundingClientRect().bottom < BAR + 12);
+    const moving = calm.matches ? [] : [...main.querySelectorAll('.fill > .split, .fill > .band > header')].filter(() => matchMedia('(min-width: 1081px)').matches);
+    const before = moving.map((element) => element.getBoundingClientRect().top);
+    moving.forEach((element) => element.getAnimations().filter(({ id }) => id === 'fold').forEach((one) => one.cancel()));
+    root.toggleAttribute('data-docked', isDocked);
+    moving.forEach((element, index) => {
+        const way = before[index] - element.getBoundingClientRect().top;
+        const glide = element.animate([{ transform: `translateY(${way}px)` }, { transform: 'none' }], { id: 'fold', fill: 'backwards', duration: 420, easing: 'cubic-bezier(0.3, 0.1, 0.2, 1)' });
+        // The new layout is drawn first, and only then it moves.
+        glide.pause();
+        requestAnimationFrame(() => requestAnimationFrame(() => glide.playState === 'paused' && glide.play()));
+    });
+}
+
+/** How many pixels of scrolling the bar takes to shrink. */
+const REACH = 110;
+
+/** Elsewhere the page scrolls, and the bar takes over from the headline as that goes behind it. */
+function dockByPage() {
+    const header = route().page === 'states' ? null : main.querySelector('.band:not(.first) > header');
+    top.classList.toggle('loose', !header);
+    top.style.setProperty('--lift', Math.min(1, Math.max(0, window.scrollY / 60)).toFixed(3));
+    const pane = main.querySelector('.fill .pane');
+
+    if (pane && getComputedStyle(pane).overflowY === 'auto') {
+        glideTo(Number('docked' in root.dataset));
+
+        return;
+    }
+
+    const part = header ? Math.min(1, Math.max(0, 1 - (header.getBoundingClientRect().bottom - BAR - 12) / REACH)) : 0;
+    setDocked(part > 0.5);
+
+    if (part !== wanted) {
+        wanted = part;
+        glideTo(part);
+        // It never rests half way.
+        clearTimeout(resting);
+        resting = setTimeout(() => glideTo(Math.round(part)), 140);
+    }
 }
 
 dockBar.onclick = () => {
@@ -450,6 +514,8 @@ window.addEventListener('hashchange', () => {
     const go = () => {
         draw();
         setDocked(false);
+        wanted = null;
+        glideTo(0);
         main.focus({ preventScroll: true });
         window.scrollTo(0, 0);
     };
