@@ -277,7 +277,7 @@ export function sayComputer({ docker, host, paused }) {
         return 'Your computer is hot, so the jobs go slower.';
     }
 
-    if (host?.pressure >= 2 || free < 0.15) {
+    if (host?.isShort || free < 0.15) {
         return 'Your computer is short of memory, so fewer jobs go at once.';
     }
 

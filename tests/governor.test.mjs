@@ -29,8 +29,21 @@ test('memory is looked at as it is free now, not as it is in total', () => {
     assert.match(wait({ docker: { ...docker, memoryFree: 1.9 * GB } }), /needs about 1\.2 GB/);
     assert.match(wait({ running: [], docker: { ...docker, memoryFree: 0.5 * GB } }), /only 0\.5 GB/);
     assert.match(wait({ next: { memory: 5.5 * GB, ports: [] }, docker: { ...docker, memoryFree: 7.9 * GB } }), /budget/);
-    assert.match(wait({ host: { ...host, pressure: 2 } }), /short of memory/);
     assert.match(wait({ running: [], host: { ...host, pressure: 4 } }), /almost out of memory/);
+});
+
+test('the early warning of macOS counts only when little memory is really free', () => {
+    const warned = (memoryFree, more = {}) => wait({ host: { ...host, pressure: 2, memoryFree }, ...more });
+
+    assert.equal(warned(0.42), null);
+    assert.equal(warned(0.25), null);
+    assert.match(warned(0.24), /short of memory/);
+    assert.match(warned(0.42, { jobs: 1 }), /One job goes at a time/);
+    assert.match(warned(0.42, { running: [one, one] }), /2 jobs go at a time/);
+    assert.match(warned(0.42, { docker: { ...docker, memoryFree: 1.9 * GB } }), /needs about/);
+    assert.equal(wait({ host: { ...host, memoryFree: 0.21 } }), null);
+    assert.match(wait({ host: { ...host, memoryFree: 0.19 } }), /short of memory/);
+    assert.match(wait({ host: { ...host, pressure: 4 } }), /almost out of memory/);
 });
 
 test('a job that has never run here is taken to need more than nothing', () => {
@@ -92,6 +105,28 @@ test('the next job is let in when one is done, and keeps its place until then', 
     made.release('a');
     await second;
     assert.equal(isIn, true);
+});
+
+test('it says why fewer jobs go than the budget allows, and says nothing when the budget is reached', async () => {
+    const { made } = governor(2);
+    await made.admit('a', facts);
+    made.lastStart = 0;
+    made.host = { ...host, at: Date.now(), pressure: 2, memoryFree: 0.2 };
+    void made.admit('b', facts);
+
+    assert.match(made.state().holding, /short of memory/);
+    assert.equal(made.state().host.isShort, true);
+
+    // The same warning with half of the memory free: the second starts, and the third waits for the budget alone.
+    made.host = { ...host, at: Date.now(), pressure: 2, memoryFree: 0.5 };
+    await made.tick();
+    void made.admit('c', facts);
+    made.lastStart = 0;
+    await made.tick();
+
+    assert.deepEqual([...made.running.keys()], ['a', 'b']);
+    assert.equal(made.state().host.isShort, false);
+    assert.equal(made.state().holding, null);
 });
 
 test('a job that is stopped while it waits leaves the line', async () => {

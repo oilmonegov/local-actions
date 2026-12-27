@@ -112,7 +112,7 @@ export function computer(machine, samples, running, { onBudget, onSettings }) {
         return null;
     }
 
-    const { docker, host, budget, cpus, watch, github } = machine;
+    const { docker, host, budget, cpus, watch, github, holding } = machine;
     const level = (part) => (part > 0.9 ? 'bad' : part > 0.75 ? 'warn' : 'good');
     const steps = [1, 2, 3, 4, 'auto'];
     const of = (read) => curve(samples.map(read));
@@ -138,8 +138,8 @@ export function computer(machine, samples, running, { onBudget, onSettings }) {
                     'memory',
                     'Memory',
                     `${Math.round(host.memoryFree * 100)}%`,
-                    host.pressure >= 4 ? 'almost full' : host.pressure >= 2 ? 'short' : 'free',
-                    host.pressure >= 4 ? 'bad' : host.pressure >= 2 ? 'warn' : level(1 - host.memoryFree),
+                    host.pressure >= 4 ? 'almost full' : 'free',
+                    host.pressure >= 4 ? 'bad' : host.isShort ? 'warn' : level(1 - host.memoryFree),
                     of((one) => (one.host ? 1 - one.host.memoryFree : 0)),
                 ),
             gauge('docker', 'Docker', size(docker.memoryFree), 'free', level(1 - docker.memoryFree / docker.memoryTotal), of((one) => 1 - one.docker.memoryFree / one.docker.memoryTotal)),
@@ -166,6 +166,8 @@ export function computer(machine, samples, running, { onBudget, onSettings }) {
                     value: budget.jobs,
                     onChange: (jobs) => onBudget({ jobs: jobs === 'auto' ? jobs : Number(jobs) }),
                 }),
+                // A number that is not reached says why, or it looks as if it does nothing.
+                holding ? h('p', { class: 'holding' }, h('strong', {}, `${running} for now.`), ` ${holding}`) : null,
             ),
             slider('cpuShare', 'processors', 'Processors', budget, (part) => `${(cpus * part).toFixed(1)} of ${cpus}`, onBudget),
             slider('memoryShare', 'docker', 'Memory', budget, (part) => `${(whole * part).toFixed(1)} of ${whole.toFixed(1)} GB`, onBudget),
