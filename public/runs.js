@@ -1,145 +1,65 @@
 import { h } from './dom.js';
-import { progressOf, triggerOf } from './graph.js';
+import { band } from './band.js';
+import { triggerOf } from './graph.js';
 import { icon, stateOf, words } from './icons.js';
+import { detail, list, plural, sayComputer, verdict } from './say.js';
 import { ago, size, spent } from './time.js';
+import { print, tracks } from './tracks.js';
 
 /* The first page: what runs now, what waits, how the computer is doing, and what ran before. */
 
 const link = (run) => `#/runs/${run.number}`;
-const plural = (count, one) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
-export function meta(run) {
-    return [
-        `${run.workflow} #${run.number}`,
-        run.pull ? `Pull request ${run.pull}` : triggerOf(run),
-        run.partial ? 'some jobs' : null,
-    ]
-        .filter(Boolean)
-        .join(' · ');
-}
+/** Where a run comes from, for a reader: a pull request goes before a branch. */
+export const source = (run) => (run.pull ? `in pull request ${run.pull}` : `on ${run.branch}`);
 
-/** One bar, a part for each job, as wide as the job usually takes. */
-export function segments(run) {
-    const usual = Object.values(run.typical ?? {});
-    const middle = usual.length ? usual.reduce((sum, one) => sum + one, 0) / usual.length : 1;
+const meta = (run) => [run.workflow, run.pull ? `pull request ${run.pull}` : triggerOf(run).toLowerCase(), run.partial ? 'some jobs' : null].filter(Boolean).join(' · ');
 
-    return h(
-        'span',
-        {
-            class: 'segments',
-            role: 'img',
-            'aria-label': run.jobs.map((job) => `${job.name}: ${words[stateOf(job)]}`).join(', '),
-        },
-        run.jobs.map((job) => {
-            const took =
-                job.conclusion && job.conclusion !== 'skipped' ? job.completedAt - job.startedAt : null;
-            const weight = run.typical?.[job.id] ?? (usual.length ? middle : (took ?? 1));
-
-            return h('i', {
-                class: `is-${stateOf(job)}`,
-                'data-key': job.id,
-                title: `${job.name}: ${words[stateOf(job)]}`,
-                style: `--done:${progressOf(job, run.typical).toFixed(1)}%;flex-grow:${Math.max(0.25, usual.length ? weight / middle : 1).toFixed(2)}`,
-            });
-        }),
-    );
-}
+const heading = (run) => h('h2', {}, h('a', { href: link(run) }, verdict(run)));
+const about = (run) => [h('strong', {}, run.title), ` ${source(run)}`];
 
 function live(run, lastLine, { onCancel }) {
     const done = run.jobs.filter(({ status }) => status === 'completed').length;
-    const left = remaining(run);
 
-    return h(
-        'article',
-        { class: 'live', 'data-key': `live-${run.number}` },
-        h(
-            'header',
-            {},
-            icon(stateOf(run), 34),
-            h(
-                'div',
-                { class: 'text' },
-                h('h2', {}, h('a', { href: link(run) }, run.title)),
-                h('p', {}, meta(run), ' · ', h('span', { class: 'mono' }, run.branch)),
-            ),
-            h(
-                'p',
-                { class: 'clock' },
-                h('strong', {}, spent(run)),
-                h('span', {}, left ?? `${done} of ${plural(run.jobs.length, 'job')} done`),
-            ),
-        ),
-        segments(run),
-        h(
-            'ul',
-            { class: 'lane' },
-            run.jobs.map((job) => {
-                const now = job.steps?.find(({ status }) => status === 'in_progress');
-
-                return h(
-                    'li',
-                    { 'data-key': job.id, class: `is-${stateOf(job)}` },
-                    icon(stateOf(job), 16),
-                    h('a', { href: `${link(run)}/jobs/${job.id}` }, job.name),
-                    h('small', {}, job.held ?? now?.name ?? words[stateOf(job)]),
-                    h('span', { class: 'time' }, spent(job)),
-                );
-            }),
-        ),
-        h(
-            'footer',
-            {},
-            h('code', { class: 'tail', 'aria-hidden': 'true' }, lastLine ?? 'Getting ready'),
-            h('button', { class: 'button small', type: 'button', onclick: () => onCancel(run) }, 'Cancel'),
-        ),
+    return band(
+        run,
+        {
+            title: heading(run),
+            about: about(run),
+            more: detail(run),
+            note: `${done} of ${plural(run.jobs.length, 'job')} done`,
+            actions: h('button', { class: 'button', type: 'button', onclick: () => onCancel(run) }, run.cancelling ? 'Stopping' : 'Cancel run'),
+        },
+        tracks(run, { base: link(run), limit: 8 }),
+        h('code', { class: 'tail', 'data-key': 'tail', 'aria-hidden': 'true' }, lastLine ?? 'Getting ready'),
     );
 }
 
-/** Only said when every job has run here before. */
-function remaining(run) {
-    if (!run.typical || !run.jobs.every(({ id, status }) => status === 'completed' || run.typical[id])) {
-        return null;
-    }
-
-    const open = run.jobs.filter(({ status }) => status !== 'completed');
-    const longest = Math.max(
-        0,
-        ...open.map((job) => {
-            const all = run.typical[job.id];
-
-            return job.startedAt && !job.held ? Math.max(5_000, all - (Date.now() - job.startedAt)) : all;
-        }),
-    );
-    const minutes = Math.ceil(longest / 60_000);
-
-    return open.length ? (minutes <= 1 ? 'about a minute left' : `at least ${minutes} minutes left`) : null;
-}
-
-function idle(last) {
+/** Nothing runs: the end of the last run stays on the screen. */
+function idle(last, { onRerun }) {
     if (!last) {
         return h(
-            'article',
-            { class: 'live first', 'data-key': 'first' },
-            h('h2', {}, 'Nothing has run here yet'),
-            h('p', {}, 'Push a branch, or press New run to choose one. It is checked here the way GitHub would.'),
+            'section',
+            { class: 'band first', 'data-field': 'none', 'data-key': 'first' },
+            h(
+                'header',
+                {},
+                h('h2', {}, 'Push a branch, and it is checked here'),
+                h('p', { class: 'about' }, h('span', {}, 'Your workflows run on this computer the way GitHub would run them. Press New run to start with a branch you have.')),
+            ),
         );
     }
 
-    return h(
-        'article',
-        { class: `live rest is-${stateOf(last)}`, 'data-key': 'rest' },
-        h(
-            'header',
-            {},
-            icon(stateOf(last), 34),
-            h(
-                'div',
-                { class: 'text' },
-                h('h2', {}, h('a', { href: link(last) }, last.title)),
-                h('p', {}, `Last run ${words[stateOf(last)].toLowerCase()} ${ago(last.completedAt)} · `, meta(last)),
-            ),
-            h('p', { class: 'clock' }, h('strong', {}, spent(last)), h('span', {}, 'Nothing is running')),
-        ),
+    return band(
+        last,
+        {
+            title: heading(last),
+            about: about(last),
+            more: detail(last),
+            note: ago(last.completedAt),
+            actions: h('button', { class: 'button', type: 'button', onclick: () => onRerun(last, false) }, 'Run again'),
+        },
+        tracks(last, { base: link(last), limit: 8 }),
     );
 }
 
@@ -148,7 +68,7 @@ function queue(runs, machine, { onFirst, onCancel, onPause }) {
 
     return h(
         'section',
-        { class: `panel queue${isPaused ? ' is-paused' : ''}` },
+        { class: `queue${isPaused ? ' is-paused' : ''}` },
         h(
             'header',
             {},
@@ -200,23 +120,30 @@ function queue(runs, machine, { onFirst, onCancel, onPause }) {
                       ),
                   ),
               )
-            : h('p', { class: 'none' }, isPaused ? 'Nothing starts until you press Go on.' : 'Nothing is waiting.'),
+            : h('p', { class: 'none' }, isPaused ? 'Nothing starts until you press Go on.' : 'Nothing is waiting. New pushes line up here.'),
     );
 }
 
 const heats = ['Cool', 'Warm', 'Hot', 'Very hot', 'Too hot'];
 
-function meter(name, value, part, level = 'good') {
+/** The last minutes as a line. */
+function curve(values) {
+    const all = values.length > 1 ? values : [values[0] ?? 0, values[0] ?? 0];
+    const points = all.map((value, index) => `${((index / (all.length - 1)) * 100).toFixed(1)} ${(27 - Math.min(1, Math.max(0, value)) * 25).toFixed(1)}`);
+
     return h(
-        'div',
-        { class: `meter is-${level}` },
-        h('dt', {}, name),
-        h('dd', {}, value),
-        h('i', { 'aria-hidden': 'true', style: `--part:${Math.round(Math.min(1, Math.max(0, part)) * 100)}%` }),
+        'svg',
+        { class: 'curve', viewBox: '0 0 100 28', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+        h('path', { class: 'under', d: `M0 28L${points.join('L')}L100 28Z` }),
+        h('path', { class: 'over', d: `M${points.join('L')}` }),
     );
 }
 
-function computer(machine, { onBudget }) {
+const gauge = (name, value, note, level, picture) =>
+    h('div', { class: `gauge is-${level}`, 'data-key': name }, h('dt', {}, name), h('dd', {}, value, note ? h('small', {}, note) : null), picture);
+
+/** How the computer is doing, and how much of it may be used. */
+function computer(machine, samples, { onBudget }) {
     if (!machine) {
         return null;
     }
@@ -225,62 +152,85 @@ function computer(machine, { onBudget }) {
     const used = 1 - docker.memoryFree / docker.memoryTotal;
     const level = (part) => (part > 0.9 ? 'bad' : part > 0.75 ? 'warn' : 'good');
     const steps = [1, 2, 3, 4, 'auto'];
+    const of = (read) => curve(samples.map(read));
 
     return h(
         'section',
-        { class: 'panel computer' },
-        h('header', {}, h('h2', {}, 'This computer')),
+        { class: 'computer', 'aria-label': 'This computer', 'data-key': 'computer' },
+        h(
+            'details',
+            { 'data-key': 'numbers' },
+            h('summary', {}, h('strong', {}, sayComputer(machine)), h('span', { class: 'open-word' }, 'Numbers')),
         h(
             'dl',
             {},
-            meter('Heat', host ? heats[host.heat] : 'Not known', host ? (host.heat + 0.4) / 4 : 0, host?.heat >= 2 ? 'bad' : host?.heat ? 'warn' : 'good'),
+            gauge(
+                'Heat',
+                host ? heats[host.heat] : 'Not known',
+                host?.onBattery ? 'on battery' : null,
+                host?.heat >= 2 ? 'bad' : host?.heat ? 'warn' : 'good',
+                h('span', { class: 'steps', 'aria-hidden': 'true' }, heats.map((_, index) => h('i', { class: host && index <= host.heat ? 'on' : null }))),
+            ),
             host &&
-                meter(
+                gauge(
                     'Memory',
-                    host.pressure >= 4 ? 'Almost full' : host.pressure >= 2 ? 'Short' : `${Math.round(host.memoryFree * 100)}% free`,
-                    1 - host.memoryFree,
+                    `${Math.round(host.memoryFree * 100)}%`,
+                    host.pressure >= 4 ? 'almost full' : host.pressure >= 2 ? 'short' : 'free',
                     host.pressure >= 4 ? 'bad' : host.pressure >= 2 ? 'warn' : level(1 - host.memoryFree),
+                    of((one) => (one.host ? 1 - one.host.memoryFree : 0)),
                 ),
-            meter('Docker memory', `${size(docker.memoryFree)} free`, used, level(used)),
-            meter('Processors', docker.busy === null ? `${cpus}` : `${Math.round(docker.busy * 100)}% of ${cpus}`, docker.busy ?? 0, level(docker.busy ?? 0)),
+            gauge('Docker memory', size(docker.memoryFree), 'free', level(used), of((one) => 1 - one.docker.memoryFree / one.docker.memoryTotal)),
+            gauge(
+                'Processors',
+                docker.busy === null ? cpus : `${Math.round(docker.busy * 100)}%`,
+                docker.busy === null ? 'in all' : `of ${cpus}`,
+                level(docker.busy ?? 0),
+                of((one) => one.docker.busy ?? 0),
+            ),
+        ),
         ),
         h(
             'fieldset',
-            { class: 'choice' },
+            { class: 'budget' },
             h('legend', {}, 'Jobs at once, at most'),
-            [...steps, ...(steps.includes(budget.jobs) ? [] : [budget.jobs])].map((jobs) =>
-                h(
-                    'button',
-                    {
-                        type: 'button',
-                        'data-key': jobs,
-                        'aria-pressed': String(budget.jobs === jobs),
-                        onclick: () => onBudget(jobs),
-                    },
-                    jobs === 'auto' ? 'Auto' : jobs,
+            h(
+                'div',
+                { class: 'choice' },
+                [...steps, ...(steps.includes(budget.jobs) ? [] : [budget.jobs])].map((jobs) =>
+                    h(
+                        'button',
+                        {
+                            type: 'button',
+                            'data-key': jobs,
+                            'aria-pressed': String(budget.jobs === jobs),
+                            onclick: () => onBudget(jobs),
+                        },
+                        jobs === 'auto' ? 'Auto' : jobs,
+                    ),
                 ),
             ),
         ),
-        h('p', { class: 'none' }, 'Fewer go at once when the computer is hot or short of memory.'),
     );
 }
 
 const reports = { sent: ['On GitHub', 'good'], failed: ['Not reported', 'bad'] };
 
-export const reportMark = (run) => {
+const reportMark = (run) => {
     const [word, level] = reports[run.report?.state] ?? [];
 
     return word ? h('span', { class: `mark is-${level}`, title: run.report.message ?? null }, word) : null;
 };
 
 function row(run) {
+    const broken = run.jobs.filter(({ conclusion }) => conclusion === 'failure').map(({ name }) => name);
+
     return h(
         'li',
         { 'data-key': run.number },
-        icon(stateOf(run), 20),
-        h('span', { class: 'text' }, h('a', { href: link(run) }, run.title), h('small', {}, meta(run))),
+        icon(stateOf(run), 24),
+        h('span', { class: 'text' }, h('a', { href: link(run) }, run.title), h('small', {}, meta(run), broken.length ? h('span', { class: 'mark is-bad' }, ` · ${list(broken)} failed`) : null)),
         h('span', { class: 'branch mono' }, run.branch),
-        segments(run),
+        print(run),
         h('span', { class: 'told' }, reportMark(run)),
         h('span', { class: 'time' }, spent(run) || '–'),
         h('small', { class: 'when' }, ago(run.createdAt)),
@@ -289,7 +239,7 @@ function row(run) {
 
 const filters = { all: 'All', failure: 'Failed', success: 'Passed' };
 
-export function runsPage({ runs, machine, lastLines, filter, search, actions }) {
+export function runsPage({ runs, machine, samples, lastLines, filter, search, actions }) {
     const active = runs.filter(({ status }) => status === 'in_progress');
     const waiting = runs
         .filter(({ status }) => status === 'queued')
@@ -304,16 +254,13 @@ export function runsPage({ runs, machine, lastLines, filter, search, actions }) 
 
     return h(
         'div',
-        { class: 'page board', 'data-key': 'runs' },
+        { 'data-key': 'runs' },
         h('h1', { class: 'unseen' }, 'Runs'),
+        active.length ? active.map((run) => live(run, lastLines.get(run.number), actions)) : idle(past[0], actions),
+        computer(machine, samples, actions),
         h(
             'div',
-            { class: 'now' },
-            active.length
-                ? active.map((run) => live(run, lastLines.get(run.number), actions))
-                : idle(past[0]),
-        ),
-        h('aside', { 'aria-label': 'Queue and computer' }, queue(waiting, machine, actions), computer(machine, actions)),
+            { class: 'page board', 'data-key': 'board' },
         h(
             'section',
             { class: 'history' },
@@ -347,7 +294,9 @@ export function runsPage({ runs, machine, lastLines, filter, search, actions }) 
             ),
             shown.length
                 ? h('ul', { class: 'rows' }, shown.slice(0, 100).map(row))
-                : h('p', { class: 'none' }, past.length ? 'No run is like that.' : 'Runs that have ended are listed here.'),
+                : h('p', { class: 'none' }, past.length ? 'No run matches. Try another word, or choose All.' : 'Runs that have ended are listed here.'),
+        ),
+            queue(waiting, machine, actions),
         ),
     );
 }

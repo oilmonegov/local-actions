@@ -4,9 +4,9 @@ import { platform } from 'node:os';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import { addCheck, listChecks } from '../lib/checks.mjs';
-import { findRepository, isJobs, readConfig } from '../lib/config.mjs';
-import { GitHub, parseRemote } from '../lib/github.mjs';
-import { down, findContainer, remove, up, version } from '../lib/launch.mjs';
+import { findRepository, isConfigured, isJobs, readConfig } from '../lib/config.mjs';
+import { parseRemote } from '../lib/github.mjs';
+import { down, findContainer, keepChoices, readChoices, remove, up, version } from '../lib/launch.mjs';
 
 const usage = `Local Actions ${version}: your GitHub Actions workflows, on this computer.
 
@@ -17,6 +17,7 @@ Usage: local-actions [command]     (inside a git repository)
       --jobs <n|auto>     The budget: how many jobs at once (2)
       --github            Use your "gh" login, to find pull requests
       --report            The same, and tell GitHub how each run ends
+                          Both are remembered. --no-report and --no-github turn them off
       --port <n>          Use this port
       --open              Open the screen
       --force             Start again even when a run is going
@@ -41,6 +42,7 @@ const { values: options, positionals } = (() => {
     try {
         return parseArgs({
             allowPositionals: true,
+            allowNegative: true,
             options: {
                 watch: { type: 'string' },
                 jobs: { type: 'string' },
@@ -84,17 +86,22 @@ const marks = {
 };
 const stateOf = ({ status, conclusion }) => conclusion ?? status;
 
-function token() {
-    const own = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
+/** The login for this GitHub, and for no other: a login must never go to a site that did not give it. */
+function token(host) {
+    const isGitHub = host === 'github.com' || host.endsWith('.ghe.com');
+    const { GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN } = process.env;
+    const own = isGitHub ? (GH_TOKEN ?? GITHUB_TOKEN) : (GH_ENTERPRISE_TOKEN ?? GITHUB_ENTERPRISE_TOKEN);
 
     if (own) {
         return own;
     }
 
     try {
-        return execFileSync('gh', ['auth', 'token'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        return execFileSync('gh', ['auth', 'token', '--hostname', host], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     } catch {
-        throw new Error('This needs GitHub. Install "gh" and run "gh auth login", or set GH_TOKEN.');
+        throw new Error(
+            `This needs your login for ${host}. Install "gh" and run "gh auth login${host === 'github.com' ? '' : ` --hostname ${host}`}", or set ${isGitHub ? 'GH_TOKEN' : 'GH_ENTERPRISE_TOKEN'}.`,
+        );
     }
 }
 
@@ -118,7 +125,8 @@ async function askWatch() {
         `\nWhat should start checks by itself?\n  1  Every branch that is pushed\n  2  Only open pull requests (uses your "gh" login)\n  3  Only this branch (${branch})\n  4  Nothing: only what I start\nChoose 1 to 4 [1]: `,
     );
 
-    return { 2: 'pulls', 3: [branch], 4: false }[answer] ?? 'all';
+    // Undefined is what the configuration says, which is every branch.
+    return { 2: 'pulls', 3: [branch], 4: false }[answer];
 }
 
 const repository = () => findRepository();
@@ -163,25 +171,33 @@ async function start() {
         throw new Error('--port is a number from 1024 to 65535.');
     }
 
-    const isFirst = !findContainer(from);
+    const before = findContainer(from);
+    const kept = readChoices(from);
     let watch = options.watch === undefined ? undefined : readWatch(options.watch);
 
-    if (watch === undefined && isFirst && process.stdin.isTTY) {
+    if (watch === undefined && !before && !kept && !isConfigured(from.root, 'watch') && process.stdin.isTTY) {
         watch = await askWatch();
     }
 
-    const needsGitHub = options.report || options.github || (watch ?? config.watch) === 'pulls';
+    // What was chosen on the screen since then goes before what was said here.
+    const now = before?.isRunning ? await ask(`http://127.0.0.1:${before.port}`, 'machine').catch(() => null) : null;
+    const watching = watch ?? now?.watch ?? kept?.watch ?? config.watch;
+    const report = options.report ?? kept?.report ?? false;
+    const isWithGitHub = options.github ?? kept?.github ?? false;
+    const needsGitHub = report || isWithGitHub || watching === 'pulls';
     const remote = git('remote', 'get-url', 'origin');
 
-    if (needsGitHub && !parseRemote(remote, config.repository)) {
+    const site = parseRemote(remote, config.repository);
+
+    if (needsGitHub && !site) {
         throw new Error('This repository has no "origin" on GitHub. Set "repository" in .local-actions/config.json.');
     }
 
     const { url, isNew } = await up(from, config, {
         port,
         jobs,
-        token: needsGitHub ? token() : null,
-        report: Boolean(options.report),
+        token: needsGitHub ? token(site.host) : null,
+        report,
         // Any login in the address stays out of the container.
         address: remote.replace(/^(https?:\/\/)[^@/]+@/, '$1'),
         force: options.force,
@@ -195,10 +211,11 @@ async function start() {
         });
     }
 
+    keepChoices(from, { watch: watching, report, github: isWithGitHub });
     console.log(`${isNew ? 'Local Actions is on' : 'Local Actions is already on'} ${url}`);
 
-    if (options.report) {
-        say('Runs are reported to GitHub under your name.');
+    if (report) {
+        say('Runs are reported to GitHub under your name. "up --no-report" ends that.');
     }
 
     if (options.open) {
@@ -277,7 +294,8 @@ async function follow(url, number) {
                 `${marks[found.conclusion]} Run ${number}, ${found.workflow} on ${found.branch}@${found.headSha.slice(0, 7)}: ${found.conclusion}`,
             );
 
-            return found.conclusion === 'success';
+            // Skipped by its own conditions is fine. Skipped for want of a machine means that nobody looked.
+            return found.conclusion === 'success' || (found.conclusion === 'skipped' && !found.jobs.some(({ unsupported }) => unsupported));
         }
 
         await new Promise((resolve) => setTimeout(resolve, 2_000));

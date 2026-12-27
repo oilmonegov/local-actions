@@ -1,13 +1,15 @@
 import { openSettings, openStart } from './dialogs.js';
 import { h, morphChildren } from './dom.js';
-import { graph } from './graph.js';
-import { stateOf, words } from './icons.js';
 import { readColours, readLine } from './log.js';
 import { jobPage, runPage } from './run.js';
 import { runsPage } from './runs.js';
+import { verdict } from './say.js';
 import { EXAMPLE_LASTS, exampleAt, statesPage } from './states.js';
 
 const main = document.querySelector('#main');
+const top = document.querySelector('.top');
+/** The last answers about the computer, for the lines that show how it went. */
+const samples = [];
 const said = document.querySelector('#said');
 const runs = new Map();
 /** Runs that were opened, with all their steps. */
@@ -41,12 +43,16 @@ async function ask(path, options) {
 const post = (path, data = {}) => ask(path, { method: 'POST', body: JSON.stringify(data) });
 
 /** For buttons: what went wrong is said, on the screen and aloud. */
-const doing = (task) =>
-    task().catch((error) => {
-        said.textContent = error.message;
-        said.classList.remove('unseen');
-        setTimeout(() => said.classList.add('unseen'), 6_000);
-    });
+const doing = (task) => task().catch((error) => say(error.message));
+
+let hiding;
+
+function say(text) {
+    said.textContent = text;
+    said.classList.remove('unseen');
+    clearTimeout(hiding);
+    hiding = setTimeout(() => said.classList.add('unseen'), 6_000);
+}
 
 function route() {
     const [, page, number, , job] = location.hash.split('/');
@@ -64,6 +70,11 @@ const actions = {
             location.hash = `#/runs/${number}`;
         }),
     onPause: () => doing(() => post('settings', { paused: !machine?.paused })),
+    onCopy: (text, done) =>
+        doing(async () => {
+            await navigator.clipboard.writeText(text);
+            say(done);
+        }),
     onBudget: (jobs) => doing(() => post('settings', { jobs })),
     onToggle: ({ target }) => target.open && fillLog(route().number, route().job, target),
     onFilter(name) {
@@ -82,11 +93,11 @@ function empty(text) {
 
 function view() {
     const { page, number, job: id } = route();
-    // Without the space around the page and inside the frame of the graph.
-    const width = main.clientWidth - 108;
+    // Without the space on both sides.
+    const width = main.clientWidth - 80;
 
     if (page === 'states') {
-        return statesPage(graph(exampleAt(exampleStart), { width }), () => {
+        return statesPage(exampleAt(exampleStart), width, () => {
             exampleStart = Date.now();
             draw();
         });
@@ -100,6 +111,7 @@ function view() {
         return runsPage({
             runs: [...runs.values()].sort((one, other) => other.number - one.number),
             machine,
+            samples,
             lastLines,
             filter,
             search,
@@ -108,7 +120,7 @@ function view() {
     }
 
     if (!runs.has(number)) {
-        return empty('There is no such run. Only the last ones are kept.');
+        return empty('This run is not here any more. Only the last ones are kept.');
     }
 
     const run = full.get(number);
@@ -145,7 +157,7 @@ async function loadTail(run) {
     }
 
     tails.set(key, null);
-    const query = new URLSearchParams({ job: job.id, step: step.key, limit: 16 });
+    const query = new URLSearchParams({ job: job.id, step: step.key, limit: 24 });
     const { lines } = await ask(`runs/${run.number}/log?${query}`);
     tails.set(key, lines);
     draw();
@@ -153,12 +165,13 @@ async function loadTail(run) {
 
 function draw() {
     morphChildren(main, [view()]);
+    colourFrame();
     followRunningStep();
     const { page, number } = route();
     const run = runs.get(number);
     const active = [...runs.values()].filter(({ status }) => status === 'in_progress').length;
     document.title = run
-        ? `${words[stateOf(run)]}: ${run.title}`
+        ? `${verdict(run)}: ${run.title}`
         : `${active ? `${active} running · ` : ''}${machine?.repo ?? 'Local Actions'}`;
     document
         .querySelectorAll('[data-page]')
@@ -166,6 +179,42 @@ function draw() {
             link.dataset.page === page ? link.setAttribute('aria-current', 'page') : link.removeAttribute('aria-current'),
         );
 }
+
+const tab = document.querySelector('link[rel=icon]');
+const theme = document.querySelector('meta[name=theme-color]');
+
+/** The bar at the top, the picture in the browser's tab and the frame of a phone take the colour of the page too. */
+function colourFrame() {
+    const field = main.querySelector('[data-field]')?.dataset.field ?? 'none';
+
+    if (top.dataset.field === field) {
+        return;
+    }
+
+    top.dataset.field = field;
+    const style = getComputedStyle(top);
+    const [ground, mark] = ['--field', '--on'].map((name) => style.getPropertyValue(name).trim());
+    theme.content = getComputedStyle(document.body).backgroundColor;
+
+    if (field === 'none') {
+        tab.href = 'icon.svg';
+
+        return;
+    }
+
+    theme.content = ground;
+    tab.href = `data:image/svg+xml,${encodeURIComponent(tabIcon(field, ground, mark))}`;
+}
+
+const signs = {
+    success: '<path d="m9 17 5 5 10-11"/>',
+    failure: '<path d="m10 10 12 12M22 10 10 22"/>',
+    in_progress: '<path d="M16 7a9 9 0 1 1-9 9"/>',
+    held: '<path d="M12 10v12M20 10v12"/>',
+};
+
+const tabIcon = (field, ground, mark) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${ground}"/><g fill="none" stroke="${mark}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">${signs[field] ?? '<path d="M10 16h12"/>'}</g></svg>`;
 
 /** In a job that passed, the step that took longest is the one to look at. */
 const longest = (steps) =>
@@ -309,12 +358,14 @@ function keep(run) {
     full.set(run.number, run);
 
     if (before && before.status !== 'completed' && run.status === 'completed') {
-        said.textContent = `Run ${run.number} ${words[stateOf(run)].toLowerCase()}: ${run.title}`;
+        said.textContent = `${verdict(run)}: ${run.title}`;
     }
 }
 
 function setMachine(next) {
     machine = next;
+    samples.push(next);
+    samples.splice(0, samples.length - 90);
     document.querySelector('#repo').textContent = next.repo;
 }
 
@@ -330,6 +381,7 @@ function listen() {
         full.clear();
         tails.clear();
         list.forEach((run) => runs.set(run.number, run));
+        samples.splice(0, samples.length, ...(about.history ?? []));
         setMachine(about);
         isLoaded = true;
 

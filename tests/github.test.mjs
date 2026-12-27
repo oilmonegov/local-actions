@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GitHub, parseRemote } from '../lib/github.mjs';
-import { gateOf, headline, markdown, Reporter } from '../lib/report.mjs';
+import { gateOf, headline, markdown, Reporter, statusOf } from '../lib/report.mjs';
 
 const job = (name, conclusion, steps = []) => ({ id: name, name, conclusion, status: 'completed', startedAt: 0, completedAt: 65_000, steps });
 const run = (more = {}) => ({
@@ -15,7 +15,7 @@ const failed = run({
 });
 
 test('the address of a repository is read in every form, without its login', () => {
-    const github = { api: 'https://api.github.com', web: 'https://github.com/o/r.x', repository: 'o/r.x' };
+    const github = { host: 'github.com', api: 'https://api.github.com', web: 'https://github.com/o/r.x', repository: 'o/r.x' };
 
     for (const address of ['https://github.com/o/r.x.git', 'https://me:secret@github.com/o/r.x', 'git@github.com:o/r.x.git', 'ssh://git@github.com/o/r.x.git', 'ssh://git@ssh.github.com:443/o/r.x.git', 'git@work:o/r.x.git']) {
         assert.deepEqual(parseRemote(address), github, address);
@@ -114,4 +114,25 @@ test('what GitHub refuses is said in words, without the login', async () => {
     const { github } = fake({ [`POST /statuses/x`]: { status: 422, data: { message: 'No commit found for SHA: x' } } });
 
     await assert.rejects(github.setStatus('x', { description: '' }), (error) => /not on GitHub yet/.test(error.message) && !error.message.includes('secret'));
+});
+
+test('a login never goes to a site that is not GitHub', () => {
+    assert.equal(parseRemote('git@gitlab.com:o/r.git'), null);
+    assert.equal(parseRemote('https://bitbucket.org/o/r'), null);
+    assert.equal(parseRemote('https://gitlab.com/o/r', 'o/mirror').api, 'https://api.github.com');
+    assert.equal(parseRemote('git@github.com-work:o/r.git').host, 'github.com');
+    assert.equal(parseRemote('https://firm.ghe.com/o/r').api, 'https://api.firm.ghe.com');
+});
+
+test('what was never looked at is not a pass, and GitHub keeps what only GitHub can run', () => {
+    const mac = { ...job('mac', 'skipped'), unsupported: true };
+    const unseen = run({ file: '.github/workflows/mac.yml', workflow: 'Mac', conclusion: 'skipped', jobs: [mac] });
+    const own = { ...unseen, file: '.local-actions/workflows/mac.yml' };
+    const byChoice = run({ conclusion: 'skipped', jobs: [job('Deploy', 'skipped')] });
+
+    assert.equal(statusOf(unseen), 'error');
+    assert.equal(statusOf(byChoice), 'success');
+    assert.deepEqual(gateOf([run().file, unseen.file], [run(), unseen]), { state: 'success', description: 'The workflow passed, 1 left to GitHub (not Linux)' });
+    assert.equal(gateOf([unseen.file], [unseen]).state, 'failure');
+    assert.equal(gateOf([run().file, own.file], [run(), own]).state, 'failure');
 });

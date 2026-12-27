@@ -1,5 +1,9 @@
+import { band } from './band.js';
 import { h } from './dom.js';
+import { graph } from './graph.js';
 import { icon, words } from './icons.js';
+import { detail, verdict } from './say.js';
+import { tracks } from './tracks.js';
 
 /* Every state on one page, and an example run that goes through them. Nothing here is a real run. */
 
@@ -13,32 +17,29 @@ const meanings = {
     skipped: 'Its condition said it was not needed, or it needs a machine that we do not have.',
 };
 
-export function statesPage(example, onPlay) {
+export function statesPage(run, width, onPlay) {
     return h(
         'div',
-        { class: 'page', 'data-key': 'states' },
-        h('header', { class: 'head' }, h('div', { class: 'text' }, h('h1', {}, 'States'), h('p', {}, 'What a run, a job or a step can be.'))),
+        { class: 'all-states', 'data-key': 'states' },
+        h('h1', { class: 'unseen' }, 'States'),
         h(
             'ul',
-            { class: 'states' },
+            { class: 'tiles' },
             Object.entries(meanings).map(([state, meaning]) =>
-                h(
-                    'li',
-                    { class: `is-${state}` },
-                    icon(state, 44),
-                    h('h2', {}, words[state]),
-                    h('p', {}, meaning),
-                    h('span', { class: 'segments', 'aria-hidden': 'true' }, h('i', { class: `is-${state}`, style: `--done:${state === 'in_progress' ? 60 : 100}%` })),
-                ),
+                h('li', { 'data-field': state }, icon(state, 84), h('h2', {}, words[state]), h('p', {}, meaning)),
             ),
         ),
-        h(
-            'header',
-            { class: 'head' },
-            h('div', { class: 'text' }, h('h2', {}, 'An example run'), h('p', {}, 'It is drawn, not run. Each job ends in another way.')),
-            h('button', { class: 'button', type: 'button', onclick: onPlay }, 'Play again'),
+        band(
+            run,
+            {
+                title: h('h2', {}, verdict(run)),
+                about: [h('strong', {}, 'An example.'), ' It is drawn, not run. Each job ends in another way.'],
+                more: detail(run),
+                actions: h('button', { class: 'button', type: 'button', onclick: onPlay }, 'Play again'),
+            },
+            graph(run, { width }),
+            tracks(run),
         ),
-        example,
     );
 }
 
