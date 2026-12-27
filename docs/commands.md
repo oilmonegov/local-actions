@@ -1,0 +1,91 @@
+# Commands
+
+Run them inside a git repository. Each repository has its own runner, queue and history.
+
+## Check your work
+
+| Command                         | What it does                                                                  |
+| ------------------------------- | ----------------------------------------------------------------------------- |
+| `local-actions check [branch]`  | Runs what a push would start, waits, and says what broke. It starts Local Actions if it is not on |
+| `local-actions run [branch]`    | The same without waiting                                                      |
+| `local-actions wait [run]`      | Goes on waiting for a run                                                     |
+| `local-actions rerun <run>`     | Runs it again. With `--failed`, only what failed                              |
+| `local-actions cancel <run>`    | Stops a run                                                                   |
+
+Without a branch, it is the one you are on. For `check` and `run`:
+
+| Option              | What it does                                                           |
+| ------------------- | ---------------------------------------------------------------------- |
+| `--workflow <file>` | Only one workflow, by its file or its name: `ci.yml`, `ci`             |
+| `--job <name>`      | Only this job, with what it needs. Can be given more than once         |
+| `--pull <number>`   | A pull request instead of a branch. Needs `up --github` or `up --report` |
+| `--timeout <seconds>` | Waits at most this long. The run itself goes on                      |
+
+When you ask again for a commit that is still being checked, you get the run that goes on, not a second one.
+
+## See what happened
+
+| Command                     | What it does                                                         |
+| --------------------------- | -------------------------------------------------------------------- |
+| `local-actions status`      | The last 15 runs                                                     |
+| `local-actions show [run]`  | How a run stands, and what is wrong with it                          |
+| `local-actions log [run]`   | The log of what failed, or of what runs now                          |
+| `local-actions logs`        | What the runner itself says                                          |
+
+Without a number, it is the last run of the branch you are on. For `log`:
+
+| Option          | What it does                                       |
+| --------------- | -------------------------------------------------- |
+| `--job <id>`    | The steps of one job                               |
+| `--step <key>`  | One step, by its number or its name                |
+| `--lines <n>`   | How many lines of each step, from the end (200)    |
+| `--find <text>` | Only the lines with this text, in all steps        |
+
+## Start, stop and change
+
+| Command                        | What it does                                                       |
+| ------------------------------ | ------------------------------------------------------------------ |
+| `local-actions up`             | Starts it, and shows where the screen is. No command at all does the same |
+| `local-actions pause`          | Holds the queue. What runs goes on to its end                      |
+| `local-actions resume`         | Lets the queue go on                                               |
+| `local-actions report <run>`   | Tells GitHub about one run. With `--print`, it only shows the text |
+| `local-actions add [check]`    | Copies a ready-made check into your repository, or lists them      |
+| `local-actions add agents`     | Writes a note for AI agents in `AGENTS.md`                         |
+| `local-actions guide`          | Prints the [guide for AI agents](agents.md)                        |
+| `local-actions down`           | Stops it. Runs and downloads are kept                              |
+| `local-actions remove`         | Stops it, and removes its runs and downloads. Asks first, unless you add `--yes` |
+
+For `up`:
+
+| Option                  | What it does                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `--jobs <number>`       | How many jobs at once, or `auto` for what fits                                   |
+| `--watch <what>`        | What starts by itself: `all`, `pulls`, `none`, or branches like `main,develop`   |
+| `--github`              | Uses your `gh` login to find pull requests. `--no-github` turns it off           |
+| `--report`              | The same, and tells GitHub how each run ends. `--no-report` turns it off         |
+| `--port <number>`       | Uses this port                                                                   |
+| `--open`                | Opens the screen                                                                 |
+| `--force`               | Starts again even when a run is going, which stops that run                      |
+
+What you choose here is remembered for this repository, on this computer.
+
+## In scripts
+
+Each ending has its own exit code:
+
+| Code | It means                                                  |
+| ---- | --------------------------------------------------------- |
+| 0    | All passed, or the command did what you asked             |
+| 1    | A check failed, or was cancelled                          |
+| 2    | The command was not written properly                      |
+| 3    | Still running when the time was up                        |
+| 4    | It could not be done, or nothing was checked. It says why |
+
+Add `--json` to `check`, `run`, `wait`, `show`, `log`, `status`, `rerun` or `cancel` for one JSON object on standard output. Everything else goes to standard error.
+
+To check before each push, put this in `.git/hooks/pre-push`, and make it executable:
+
+```sh
+#!/bin/sh
+local-actions check
+```

@@ -67,4 +67,4 @@ For `"check"`, first run `local-actions add github-report` and merge the small w
 | `port`  | `4500`  | The first port to try                   |
 | `keep`  | `200`   | How many runs to keep                   |
 
-`local-actions --help` lists every command and option.
+See also [every command and option](commands.md).

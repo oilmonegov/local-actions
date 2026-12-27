@@ -13,13 +13,15 @@ npm run ui                                  # only after changing public/ui/entr
 
 ## Where things are
 
+More in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 | Path | What |
 | --- | --- |
 | `bin/local-actions.mjs` | The commands |
 | `lib/launch.mjs`, `lib/checks.mjs`, `lib/answer.mjs` | What runs on the computer itself: start and stop, ready-made checks, answers in the terminal |
 | `lib/app.mjs`, `lib/runner.mjs`, `lib/governor.mjs` | What runs in the container: the server, the queue, and what may start |
 | `public/` | The screen. Plain modules, no build step. `say.js` holds the words, `blocks.js` reads logs |
-| `templates/` | Checks that `add` copies |
+| `checks/`, `templates/` | Checks, and the report workflow, that `add` copies |
 | `tests/` | One file per part, with Node's own test runner |
 
 ## Rules
