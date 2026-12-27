@@ -149,7 +149,7 @@ export function routesOf(jobs, width) {
     } else {
         const row = most > 8 ? 58 : most > 4 ? 84 : 108;
         const EDGE = 92;
-        const pitch = Math.max(178, Math.min(330, (width - 2 * EDGE) / columns.length));
+        const pitch = Math.max(178, Math.min(720, (width - 2 * EDGE) / columns.length));
         const height = Math.max(most, 1.6) * row;
         const middle = height / 2 + 6;
         places.set(START, { x: EDGE, y: middle, column: -1 });
@@ -162,7 +162,7 @@ export function routesOf(jobs, width) {
                 }),
             ),
         );
-        size = { width: 2 * EDGE + columns.length * pitch, height: height + 12, label: Math.min(220, pitch - 34) };
+        size = { width: 2 * EDGE + columns.length * pitch, height: height + 12, label: Math.min(2 * EDGE + 30, pitch - 34) };
         // All slants are alike, so that lines to the same stop become one.
         bend = { pitch, quarter: row / 4 };
     }

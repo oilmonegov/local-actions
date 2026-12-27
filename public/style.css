@@ -35,7 +35,8 @@
     --busy: var(--text);
     --calm: light-dark(#616161, #a3a3a3);
     --idle: light-dark(#c3d0d4, #354146);
-    --side: max(28px, calc(50vw - 580px));
+    /* The whole window up to a screen of about 15 inches. On a larger one the content stays 1640 wide, with a margin. */
+    --side: max(28px, 2.6vw, calc(50vw - 820px));
     --bar: 56px;
     --sans: Geist, system-ui, sans-serif;
     --mono: 'Geist Mono', ui-monospace, monospace;
@@ -53,10 +54,6 @@
     --ui-font-size: 13.5px;
     --ui-font-sans: var(--sans);
     --ui-font-mono: var(--mono);
-}
-/* The page of a job uses the whole width. */
-:root:has(.fill) {
-    --side: 28px;
 }
 :root[data-theme='light'] {
     color-scheme: light;
@@ -615,7 +612,7 @@ ui-segmented-control {
 [data-slot='waterfall'] {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(150px, 250px) 78px minmax(0, 1fr);
+    grid-template-columns: clamp(150px, 20vw, 380px) 78px minmax(0, 1fr);
     border-top: 1px solid var(--line);
     font-size: 14.5px;
 }
@@ -913,7 +910,7 @@ details[open] > summary .open-word::after,
 /* What was before, and what waits */
 .board {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 24vw, 520px);
     gap: 32px 64px;
     align-items: start;
 }
@@ -1459,7 +1456,7 @@ a.halt:hover .platform {
 .split {
     flex: 1;
     display: grid;
-    grid-template-columns: 290px minmax(0, 1fr);
+    grid-template-columns: calc(var(--side) + 262px) minmax(0, 1fr);
     min-height: 0;
 }
 .side {
