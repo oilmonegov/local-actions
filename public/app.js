@@ -583,7 +583,7 @@ document.querySelector('#start').onclick = () =>
             onStarted: ([run]) => (location.hash = `#/runs/${run.number}`),
         }),
     );
-document.querySelector('#settings').onclick = () => machine && openSettings(machine, { post });
+document.querySelector('#settings').onclick = () => machine && openSettings(machine, { ask, post });
 
 listen();
 draw();

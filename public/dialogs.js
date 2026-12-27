@@ -1,4 +1,6 @@
+import { choice } from './choice.js';
 import { h } from './dom.js';
+import { search, select } from './fields.js';
 
 /* Starting a run, and the settings. Each is made anew when it opens. */
 
@@ -6,20 +8,30 @@ const dialog = document.querySelector('#dialog');
 
 dialog.addEventListener('click', (event) => event.target === dialog && dialog.close());
 
+const cross = () => h('svg', { class: 'glyph', viewBox: '0 0 16 16', width: 16, height: 16, 'aria-hidden': 'true' }, h('path', { d: 'M4 4l8 8M12 4l-8 8' }));
+
 function open(title, form) {
     dialog.replaceChildren(
         h(
             'header',
             {},
-            h('h2', { id: 'dialog-title' }, title),
-            h('button', { class: 'button quiet square', type: 'button', 'aria-label': 'Close', onclick: () => dialog.close() }, '×'),
+            // Read first when it opens, and no field looks as if it was chosen already.
+            h('h2', { id: 'dialog-title', tabindex: -1, autofocus: true }, title),
+            h('button', { class: 'button quiet square', type: 'button', 'aria-label': 'Close', onclick: () => dialog.close() }, cross()),
         ),
         form,
     );
     dialog.showModal();
 }
 
-const problem = () => h('p', { class: 'problem', role: 'alert' });
+const footer = (word) =>
+    h(
+        'footer',
+        {},
+        h('p', { class: 'problem', role: 'alert' }),
+        h('button', { class: 'button', type: 'button', onclick: () => dialog.close() }, 'Cancel'),
+        h('button', { class: 'button primary', type: 'submit' }, word),
+    );
 
 async function trying(form, task) {
     const place = form.querySelector('.problem');
@@ -36,219 +48,229 @@ async function trying(form, task) {
     }
 }
 
-const option = ({ type, name, value, title, note, checked }) =>
+const form = (send, ...children) =>
     h(
-        'label',
-        { class: 'option' },
-        h('input', { type, name, value, checked }),
-        h('span', { class: 'text' }, h('strong', {}, title), note ? h('small', {}, note) : null),
-    );
-
-export async function openStart({ ask, post, onStarted }) {
-    const choices = h('div', { class: 'choices' });
-    const target = h('input', {
-        id: 'target',
-        name: 'target',
-        class: 'field mono',
-        list: 'targets',
-        autocomplete: 'off',
-        spellcheck: 'false',
-        required: true,
-    });
-    const targets = h('datalist', { id: 'targets' });
-    let pulls = [];
-    const pullOf = () => pulls.find(({ number }) => target.value.trim() === `#${number}`);
-
-    async function fill() {
-        const pull = pullOf();
-        const branch = pull ? pull.branch : target.value.trim();
-        const found = await ask(`choices?branch=${encodeURIComponent(branch)}`);
-        pulls = found.pulls;
-        targets.replaceChildren(
-            ...pulls.map(({ number, title }) => h('option', { value: `#${number}` }, `Pull request: ${title}`)),
-            ...found.branches.map((name) => h('option', { value: name })),
-        );
-
-        if (!target.value) {
-            target.value = found.branch ?? '';
-        }
-
-        const jobs = h('div', { class: 'choices inner' });
-        choices.replaceChildren(
-            option({
-                type: 'radio',
-                name: 'file',
-                value: '',
-                title: 'Everything a push starts',
-                note: 'Counts for the merge check on GitHub',
-                checked: true,
-            }),
-            ...found.workflows.map(({ file, name, events, problem: broken }) =>
-                option({
-                    type: 'radio',
-                    name: 'file',
-                    value: file,
-                    title: name,
-                    note: broken ? `Cannot be read: ${broken}` : `${file} · ${events.join(', ')}`,
-                }),
-            ),
-        );
-        choices.onchange = ({ target: chosen }) => {
-            if (chosen.name !== 'file') {
-                return;
-            }
-
-            const workflow = found.workflows.find(({ file }) => file === chosen.value);
-            jobs.replaceChildren(
-                ...(workflow && workflow.jobs.length > 1
-                    ? workflow.jobs.map(({ id, name }) =>
-                          option({ type: 'checkbox', name: 'job', value: id, title: name, note: name === id ? null : id }),
-                      )
-                    : []),
-            );
-            chosen.closest('.option').after(jobs);
-        };
-    }
-
-    const form = h(
         'form',
         {
             onsubmit(event) {
                 event.preventDefault();
-                void trying(form, async () => {
-                    const data = new FormData(form);
-                    const pull = pullOf();
-                    const jobs = data.getAll('job');
-                    const runs = await post('runs', {
-                        ...(pull ? { pull: pull.number } : { branch: target.value.trim() }),
-                        ...(data.get('file') ? { file: data.get('file') } : {}),
-                        ...(jobs.length ? { jobs } : {}),
-                    });
-                    dialog.close();
-                    onStarted(runs);
-                });
+                void trying(event.currentTarget, send);
             },
         },
-        h('label', { for: 'target' }, 'Branch or pull request'),
-        target,
-        targets,
-        h('fieldset', {}, h('legend', {}, 'What to run'), choices),
-        h('p', { class: 'hint' }, 'It runs the last commit. Changes that are not committed are left out.'),
-        problem(),
-        h('footer', {}, h('button', { class: 'button primary', type: 'submit' }, 'Add to the queue')),
+        children,
     );
-    target.addEventListener('change', () => void trying(form, fill));
-    open('New run', form);
-    await trying(form, fill);
+
+const branchesOf = (names) => ({ title: 'Branches', options: names.map((name) => ({ value: name, title: name })) });
+
+export async function openStart({ ask, post, onStarted }) {
+    let [pulls, file, jobs] = [[], '', []];
+    const what = h('div', { class: 'row' });
+    const which = h('div', { class: 'row' });
+    const note = h('small', { class: 'note' });
+    const target = search({
+        label: 'Branch or pull request',
+        placeholder: 'Search, or type a name',
+        empty: 'Not in the list. Press Enter to use this name.',
+        groups: [],
+        onChange: () => void trying(body, fill),
+    });
+    const pullOf = () => pulls.find(({ number }) => target.value === `#${number}`);
+
+    function drawJobs(workflow) {
+        jobs = [];
+        which.hidden = !(workflow?.jobs.length > 1);
+        which.replaceChildren(
+            ...(which.hidden
+                ? []
+                : [
+                      select({
+                          label: 'Jobs',
+                          multiple: true,
+                          placeholder: `All ${workflow.jobs.length} jobs`,
+                          options: workflow.jobs.map(({ id, name }) => ({ value: id, title: name })),
+                          value: [],
+                          onChange: (chosen) => (jobs = chosen),
+                      }),
+                      h('small', { class: 'note' }, 'What a job needs comes along.'),
+                  ]),
+        );
+    }
+
+    async function fill() {
+        const asked = target.value;
+        const found = await ask(`choices?branch=${encodeURIComponent(pullOf()?.branch ?? asked ?? '')}`);
+
+        // Somebody was faster than the answer.
+        if (target.value !== asked) {
+            return;
+        }
+
+        pulls = found.pulls;
+        target.fill([
+            { title: 'Pull requests', options: pulls.map(({ number, title }) => ({ value: `#${number}`, title: `#${number}  ${title}` })) },
+            branchesOf(found.branches),
+        ]);
+
+        if (!asked && found.branch) {
+            target.api.setValue(found.branch);
+        }
+
+        const explain = () => {
+            const workflow = found.workflows.find((one) => one.file === file);
+            note.textContent = !workflow ? 'Counts for the merge check on GitHub.' : workflow.problem ? `Cannot be read: ${workflow.problem}` : 'One workflow alone does not count for the merge check.';
+            drawJobs(workflow);
+        };
+
+        // The same choice stays, as long as this branch has it.
+        file = found.workflows.some((one) => one.file === file) ? file : '';
+        what.replaceChildren(
+            select({
+                label: 'What to run',
+                value: file,
+                options: [
+                    { value: '', title: 'Everything a push starts', note: found.workflows.filter(({ events }) => events.some((event) => ['push', 'pull_request'].includes(event))).map(({ name }) => name).join(', ') },
+                    ...found.workflows.map((one) => ({ value: one.file, title: one.name, note: one.file })),
+                ],
+                onChange(chosen) {
+                    file = chosen ?? '';
+                    explain();
+                },
+            }),
+            note,
+        );
+        explain();
+    }
+
+    const body = form(
+        async () => {
+            const pull = pullOf();
+
+            if (!target.value) {
+                throw new Error('Choose a branch or a pull request.');
+            }
+
+            const runs = await post('runs', {
+                ...(pull ? { pull: pull.number } : { branch: target.value }),
+                ...(file ? { file } : {}),
+                ...(jobs.length ? { jobs } : {}),
+            });
+            dialog.close();
+            onStarted(runs);
+        },
+        h('div', { class: 'group' }, h('div', { class: 'row' }, target, h('small', { class: 'note' }, 'Runs its last commit. Changes that are not committed are left out.')), what, which),
+        footer('Add to the queue'),
+    );
+    open('New run', body);
+    await trying(body, fill);
 }
 
-export function openSettings(machine, { post }) {
+const watches = (github) => [
+    { value: 'all', title: 'Every push', note: 'To any branch of this repository' },
+    { value: 'pulls', title: 'Pull requests', note: github ? 'Each new commit on an open one' : 'Start with "local-actions up --github" first', disabled: !github },
+    { value: 'some', title: 'Some branches', note: 'Only the ones you name' },
+    { value: 'none', title: 'Nothing', note: 'Only what you start yourself' },
+];
+
+export function openSettings(machine, { ask, post }) {
     const { budget, watch, github, cpus, docker } = machine;
-    const kind = Array.isArray(watch) ? 'some' : watch === false ? 'none' : watch;
-    const range = (name, title, value, tell) => {
-        const shown = h('output', {}, tell(value));
+    let [kind, jobs] = [Array.isArray(watch) ? 'some' : watch === false ? 'none' : watch, budget.jobs];
+    const steps = [1, 2, 3, 4, 'auto'];
+    const whole = docker.memoryTotal / 1024 ** 3;
+
+    const range = (name, title, tell) => {
+        const shown = h('output', {}, tell(budget[name]));
 
         return h(
             'div',
-            { class: 'range' },
-            h('span', {}, title),
+            { class: 'row range' },
+            h('span', { class: 'name' }, title),
             shown,
             h(
                 'ui-slider',
-                { name, min: 10, max: 100, step: 5, 'default-value': Math.round(value * 100), onvaluechange: ({ detail }) => (shown.textContent = tell(detail.value / 100)) },
+                { name, min: 10, max: 100, step: 5, 'default-value': Math.round(budget[name] * 100), onvaluechange: ({ detail }) => (shown.textContent = tell(detail.value / 100)) },
                 h('ui-slider-control', {}, h('ui-slider-track', {}, h('ui-slider-indicator'), h('ui-slider-thumb', { 'aria-label': title }))),
             ),
         );
     };
-    const branches = h('input', {
-        name: 'branches',
-        class: 'field mono',
-        value: Array.isArray(watch) ? watch.join(', ') : '',
-        placeholder: 'main, develop',
-        'aria-label': 'These branches',
+
+    const branches = search({
+        label: 'Branches',
+        multiple: true,
+        placeholder: 'Add a branch',
+        empty: 'Not in the list. Press Enter to add it.',
+        value: Array.isArray(watch) ? watch : [],
+        groups: [],
     });
-    const form = h(
-        'form',
-        {
-            onsubmit(event) {
-                event.preventDefault();
-                void trying(form, async () => {
-                    const data = new FormData(form);
-                    const chosen = data.get('watch');
-                    const names = String(data.get('branches')).split(',').map((name) => name.trim()).filter(Boolean);
+    const named = h('div', { class: 'row', hidden: kind !== 'some' }, branches);
+    const body = form(
+        async () => {
+            const names = branches.value;
 
-                    if (chosen === 'some' && !names.length) {
-                        throw new Error('Name at least one branch.');
-                    }
+            if (kind === 'some' && !names.length) {
+                throw new Error('Name at least one branch.');
+            }
 
-                    await post('settings', {
-                        jobs: data.get('jobs') === 'auto' ? 'auto' : Number(data.get('jobs')),
-                        cpuShare: Number(data.get('cpuShare')) / 100,
-                        memoryShare: Number(data.get('memoryShare')) / 100,
-                        watch: { all: 'all', pulls: 'pulls', none: false, some: names }[chosen],
-                        ...(github ? { report: data.has('report') } : {}),
-                    });
-                    dialog.close();
-                });
-            },
+            const data = new FormData(body);
+            await post('settings', {
+                jobs,
+                cpuShare: Number(data.get('cpuShare')) / 100,
+                memoryShare: Number(data.get('memoryShare')) / 100,
+                watch: { all: 'all', pulls: 'pulls', none: false, some: names }[kind],
+                ...(github ? { report: data.has('report') } : {}),
+            });
+            dialog.close();
         },
+        h('h3', {}, 'Checks'),
         h(
-            'fieldset',
-            { class: 'choices' },
-            h('legend', {}, 'What starts checks by itself'),
-            option({ type: 'radio', name: 'watch', value: 'all', title: 'The whole repository', note: 'Every branch that is pushed', checked: kind === 'all' }),
-            option({
-                type: 'radio',
-                name: 'watch',
-                value: 'pulls',
-                title: 'Open pull requests',
-                note: github ? 'Each new commit on one, merged into its base' : 'Needs "local-actions up --github"',
-                checked: kind === 'pulls',
-            }),
-            option({ type: 'radio', name: 'watch', value: 'some', title: 'Only these branches', checked: kind === 'some' }),
-            branches,
-            option({ type: 'radio', name: 'watch', value: 'none', title: 'Nothing', note: 'Only what you start yourself', checked: kind === 'none' }),
-        ),
-        h(
-            'fieldset',
-            { class: 'budget' },
-            h('legend', {}, 'Budget'),
+            'div',
+            { class: 'group' },
             h(
-                'label',
-                { class: 'range' },
-                h('span', {}, 'Jobs at once, at most'),
-                h(
-                    'select',
-                    { name: 'jobs', class: 'field' },
-                    ['auto', 1, 2, 3, 4, 6, 8, 12, 16].map((jobs) =>
-                        h('option', { value: jobs, selected: jobs === budget.jobs }, jobs === 'auto' ? 'Auto' : jobs),
-                    ),
-                ),
+                'div',
+                { class: 'row beside-label' },
+                select({
+                    label: 'Start by themselves',
+                    align: 'end',
+                    value: kind,
+                    options: watches(github),
+                    onChange(chosen) {
+                        kind = chosen;
+                        named.hidden = kind !== 'some';
+                    },
+                }),
             ),
-            range('cpuShare', 'Processors for all jobs', budget.cpuShare, (part) => `${(cpus * part).toFixed(1)} of ${cpus}`),
-            range(
-                'memoryShare',
-                'Memory for all jobs',
-                budget.memoryShare,
-                (part) => `${((docker.memoryTotal * part) / 1024 ** 3).toFixed(1)} of ${(docker.memoryTotal / 1024 ** 3).toFixed(1)} GB`,
-            ),
-            h('p', { class: 'hint' }, 'The budget is the most. Heat and memory of this computer can lower it for a while.'),
-        ),
-        github
-            ? h(
-                  'fieldset',
-                  { class: 'choices' },
-                  h('legend', {}, 'GitHub'),
-                  h(
+            named,
+            github
+                ? h(
                       'label',
-                      { class: 'option' },
-                      h('span', { class: 'text' }, h('strong', {}, `Report runs to ${github.repository}`), h('small', {}, 'Under your name, where the whole team can read it')),
+                      { class: 'row switch' },
+                      h('span', { class: 'words' }, h('span', { class: 'name' }, 'Report to GitHub'), h('small', {}, `On ${github.repository}, under your name`)),
                       h('ui-switch', { name: 'report', value: 'on', 'default-checked': github.report }, h('ui-switch-thumb')),
-                  ),
-              )
-            : null,
-        problem(),
-        h('footer', {}, h('button', { class: 'button primary', type: 'submit' }, 'Save')),
+                  )
+                : null,
+        ),
+        h('h3', {}, 'What jobs may use'),
+        h(
+            'div',
+            { class: 'group' },
+            h(
+                'div',
+                { class: 'row beside-label' },
+                h('span', { class: 'name' }, 'Jobs at once'),
+                choice({
+                    name: 'Jobs at once',
+                    options: Object.fromEntries([...steps, ...(steps.includes(jobs) ? [] : [jobs])].map((one) => [one, one === 'auto' ? 'Auto' : String(one)])),
+                    value: jobs,
+                    onChange: (chosen) => (jobs = chosen === 'auto' ? chosen : Number(chosen)),
+                }),
+            ),
+            range('cpuShare', 'Processors', (part) => `${(cpus * part).toFixed(1)} of ${cpus}`),
+            range('memoryShare', 'Memory', (part) => `${(whole * part).toFixed(1)} of ${whole.toFixed(1)} GB`),
+        ),
+        h('p', { class: 'hint' }, 'When it gets hot or full, fewer jobs go for a while.'),
+        footer('Save'),
     );
-    open('Settings', form);
+    open('Settings', body);
+
+    // The dialog is there at once. Names to choose from only help, so nothing is said when they do not come.
+    ask('choices').then(({ branches: all }) => branches.fill([branchesOf(all)]), () => {});
 }
