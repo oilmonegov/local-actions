@@ -200,7 +200,7 @@ async function loadTail(run) {
     }
 
     tails.set(key, null);
-    const query = new URLSearchParams({ job: job.id, step: step.key, limit: 24 });
+    const query = new URLSearchParams({ job: job.id, step: step.key, limit: 40 });
     const { lines } = await ask(`runs/${run.number}/log?${query}`);
     tails.set(key, lines);
     draw();

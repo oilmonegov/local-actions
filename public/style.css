@@ -1929,6 +1929,20 @@ mark {
     box-shadow: inset 3px 0 var(--bad);
 }
 
+.trace {
+    display: grid;
+    gap: 8px;
+}
+.trace li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    min-height: 28px;
+    color: var(--muted);
+    font-size: 13px;
+}
+
 /* A message for the reader */
 .message {
     display: flex;
@@ -1953,8 +1967,10 @@ mark {
     border: 0;
     border-radius: 6px;
     background: color-mix(in oklab, var(--state) 14%, transparent);
-    color: inherit;
+    color: var(--text);
     font: 400 12.25px/1.7 var(--mono);
+    text-align: left;
+    overflow-wrap: anywhere;
     cursor: pointer;
 }
 

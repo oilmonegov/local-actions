@@ -32,6 +32,8 @@ You work as you always do. Each branch you push is checked, merged into the bran
 
 ![A run that failed: what went wrong, the command to try, and the end of the log](docs/failed.png)
 
+Logs are drawn as what they are: tests as a wall you can take in at once, results as numbers, and “it should be” against “it was”. Press **As written** for the exact text, and **Find in this log** to search it.
+
 Only commits are checked, never changes you have not committed. `check` ends with 0 only when all passed, so it fits in a git hook or a script.
 
 ## Tell your team

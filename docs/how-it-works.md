@@ -39,4 +39,10 @@ Each has its own container, queue and budget. They do not count each other's job
 | `lib/gate.mjs`      | Stands between act and Docker                     |
 | `lib/report.mjs`    | What GitHub is told                               |
 | `public/say.js`     | The words on the screen                           |
+| `public/blocks.js`  | Reads a log into parts: tests, results, traces    |
+| `public/parts.js`   | Draws those parts                                 |
 | `public/`           | The screen: plain JavaScript, without a build step |
+
+## Colour
+
+A state only says its hue. One recipe at the top of `public/style.css` makes the rest: a pale ground, ink of the same hue, and the colour itself. To add or change a state, change its hue there, and nothing else.

@@ -101,3 +101,15 @@ test('words worth finding are marked, and good news is not', () => {
     assert.deepEqual(marked('0 errors, no failure'), []);
     assert.equal(wordsOf('0 failed, 1 failed').map(({ text }) => text).join(''), '0 failed, 1 failed');
 });
+
+test('a trace tells your own files from those of Node and packages', () => {
+    const [{ kind, items }] = read('    at add (file:///data/work/2/shop/src/a.mjs:94:12)', '    at Test.run (node:internal/test:14:2)', '    at /app/node_modules/x/y.js:1:2');
+
+    assert.equal(kind, 'trace');
+    assert.deepEqual(items.map(({ place, isOwn }) => [place, isOwn]), [['src/a.mjs:94:12', true], ['node:internal/test:14:2', false], ['/app/node_modules/x/y.js:1:2', false]]);
+});
+
+test('plain values that differ are a comparison, and code is not', () => {
+    assert.deepEqual(read('  0 !== 0.25')[0].items, [{ was: '0', wanted: '0.25' }]);
+    assert.deepEqual(kinds(read('if (a !== b) {', 'a !== b')), ['text']);
+});

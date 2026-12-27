@@ -3,7 +3,7 @@ import { band } from './band.js';
 import { graph, triggerOf } from './graph.js';
 import { icon, stateOf } from './icons.js';
 import { source } from './runs.js';
-import { detail, explain, lastWord, list, problemText, sayJob, sayStep, verdict } from './say.js';
+import { brokenTests, detail, explain, lastWord, list, problemText, sayJob, sayStep, verdict } from './say.js';
 import { plainOf, readBlocks } from './blocks.js';
 import { readLine } from './log.js';
 import { drawBlock } from './parts.js';
@@ -71,7 +71,7 @@ function evidence(run, tails, base, { onCopy }) {
             'div',
             { class: 'why' },
             h('h2', {}, 'What went wrong'),
-            h('p', { class: 'cause' }, cause?.what ?? said ?? lastWord(plain) ?? `“${step.name}” ended with an error.`),
+            h('p', { class: 'cause' }, cause?.what ?? said ?? brokenTests(blocks) ?? lastWord(plain) ?? `“${step.name}” ended with an error.`),
             cause ? h('p', {}, cause.todo) : null,
             compared ? drawBlock(compared) : null,
             command && !cause

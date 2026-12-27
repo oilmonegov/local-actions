@@ -124,9 +124,17 @@ function readComparison(text) {
         return { was: unit[1], wanted: unit[2] };
     }
 
-    const [, word, value] = /^\s*(Expected|Received): +(\S.*)$/.exec(text) ?? [];
+    // Node, for plain values: "0 !== 0.25". Anything else could be code.
+    const value = String.raw`(-?[\d.]+n?|'[^']*'|"[^"]*"|true|false|null|undefined|NaN)`;
+    const node = new RegExp(`^\\s*${value} !==? ${value}$`).exec(text);
 
-    return word ? { [word === 'Expected' ? 'wanted' : 'was']: value } : null;
+    if (node) {
+        return { was: node[1], wanted: node[2] };
+    }
+
+    const [, word, said] = /^\s*(Expected|Received): +(\S.*)$/.exec(text) ?? [];
+
+    return word ? { [word === 'Expected' ? 'wanted' : 'was']: said } : null;
 }
 
 /** A line of a piece of code with its number, or the arrow under one. */
@@ -138,6 +146,20 @@ function readCode(text, last) {
     }
 
     return last?.kind === 'code' && /^\s*[|│▕]\s*[\^~]/.test(text) ? { arrow: true } : null;
+}
+
+/** One line of a stack trace. "own" is a file of the project, and not of Node or a package. */
+function readFrame(text) {
+    const found = /^\s+at (?:(.+) \()?((?:file:\/\/|node:)?[^\s()]+:\d+(?::\d+)?)\)?$/.exec(text);
+
+    if (!found) {
+        return null;
+    }
+
+    // A job has its code in a folder of its own, which says nothing to a reader.
+    const place = found[2].replace(/^file:\/\//, '').replace(/^\/data\/work\/\d+\/[^/]+\//, '');
+
+    return { call: found[1] ?? null, place, isOwn: !/^node:|node_modules\//.test(place) };
 }
 
 /** What act says while it makes the machine. */
@@ -208,6 +230,7 @@ const readers = [
     ['tests', readTest],
     ['comparison', readComparison],
     ['code', readCode],
+    ['trace', readFrame],
     ['packages', readPackages],
     ['versions', readVersion],
 ];

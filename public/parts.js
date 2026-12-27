@@ -37,10 +37,33 @@ const testRow = ({ state, name, took: time }, slowest) =>
         h('span', { class: 'time' }, took(time)),
     );
 
+/** Without the empty lines around it, and never two in a row. */
+function trimmed(items) {
+    const isEmpty = (item) => !item || !item.text.trim();
+    const last = items.findLastIndex((item) => !isEmpty(item));
+
+    return items.slice(0, last + 1).filter((item, index) => !isEmpty(item) || !isEmpty(items[index - 1]));
+}
+
+const frame = ({ call, place }, onCopy) =>
+    h('li', {}, h('button', { class: 'place', type: 'button', title: 'Copy the place', onclick: () => onCopy?.(place, 'Copied the place.') }, place), call ? h('span', {}, call) : null);
+
 const drawings = {
-    text: ({ items }) => h('pre', {}, items.map(({ kind, text }) => h('span', { class: kind === 'debug' ? 'dim' : null }, written(text), '\n'))),
+    text: ({ items }) => h('pre', {}, trimmed(items).map(({ kind, text }) => h('span', { class: kind === 'debug' ? 'dim' : null }, written(text), '\n'))),
 
     quiet: ({ took: time }) => h('p', {}, `Nothing written for ${took(time).replace('.0 s', ' s')}`),
+
+    trace({ items }, { onCopy }) {
+        const own = items.filter(({ isOwn }) => isOwn);
+        const others = items.filter(({ isOwn }) => !isOwn);
+
+        return [
+            own.length ? h('ul', { class: 'is-failure' }, own.map((item) => frame(item, onCopy))) : null,
+            others.length
+                ? h('details', { class: 'names' }, h('summary', {}, `${plural(others.length, own.length ? 'more step' : 'step')} in Node and packages`), h('ul', { class: 'is-idle' }, others.map((item) => frame(item, onCopy))))
+                : null,
+        ];
+    },
 
     command: ({ items }, { onCopy }) => items.map(({ command }) => h('div', { class: 'prompt' }, h('code', {}, command), copy(onCopy, command))),
 
@@ -75,7 +98,7 @@ const drawings = {
         const slowest = Math.max(0, ...items.map((item) => item.took ?? 0));
 
         if (items.length <= FEW) {
-            return h('ul', { class: 'checks' }, items.map((item) => testRow(item, slowest)));
+            return h('ul', { class: 'checks' }, items.map((item) => testRow(item, items.length > 1 ? slowest : 0)));
         }
 
         const failed = items.filter(({ state }) => state === 'failure');

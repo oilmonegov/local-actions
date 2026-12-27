@@ -248,10 +248,17 @@ export function lastWord(texts) {
         (text) =>
             /\b(errors?|fail(ed|ures?|s)?|findings?|found|violations?|problems?|vulnerabilit(y|ies)|expected)\b/i.test(text) &&
             /[a-z]{3}/i.test(text) &&
-            !/^exitcode|[│├└┌┃╭╰]|[═─]{2}|\b(0|no) (errors?|fail(ed|ures?)?|findings?|problems?|violations?|vulnerabilities)\b/i.test(text.trim()),
+            !/^exitcode|^(?:expected|actual): .*,$|[│├└┌┃╭╰]|[═─]{2}|\b(0|no) (errors?|fail(ed|ures?)?|findings?|problems?|violations?|vulnerabilities)\b/i.test(text.trim()),
     );
 
     return found && found.trim().length <= 160 ? found.trim() : null;
+}
+
+/** The tests that broke, by the parts of a log. A runner often names them twice. */
+export function brokenTests(blocks) {
+    const names = new Set(blocks.flatMap(({ kind, items }) => (kind === 'tests' ? items.filter(({ state }) => state === 'failure').map(({ name }) => name) : [])));
+
+    return names.size === 0 ? null : names.size === 1 ? `“${[...names][0]}” failed.` : `${names.size} tests failed.`;
 }
 
 /** How the computer is doing, and what that means for the jobs. */
