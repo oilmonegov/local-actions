@@ -6,6 +6,8 @@
 
 - [Guide for AI agents](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/agents.md): how to check work, read what failed, and what each exit code means
 - [README](https://raw.githubusercontent.com/oilmonegov/local-actions/main/README.md): start, daily use, reports to GitHub
+- [Commands](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/commands.md): every command, option and exit code
+- [When it does not work](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/troubleshooting.md): common problems, and what to do
 - [Settings](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/settings.md): all of them, with their defaults
 - [How it works](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/how-it-works.md): what differs from GitHub, and safety
 

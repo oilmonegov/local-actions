@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
@@ -82,7 +82,9 @@ test('the note goes where agents look, once, and leaves the rest as it is', (t) 
 test('the guide names every exit code, and only commands that are there', () => {
     const help = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' }).stdout;
     const known = new Set([...help.matchAll(/^ {2}([a-z]+)/gm)].map(([, name]) => name).concat('resume', 'help'));
-    const files = [guide(), readFileSync(new URL('../README.md', import.meta.url), 'utf8')];
+    const root = new URL('..', import.meta.url);
+    const pages = ['README.md', 'CONTRIBUTING.md', ...readdirSync(new URL('docs', root)).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)];
+    const files = pages.map((page) => readFileSync(new URL(page, root), 'utf8'));
 
     for (const code of Object.values(exits)) {
         assert.match(guide(), new RegExp(`^\\| ${code} `, 'm'));
@@ -94,6 +96,21 @@ test('the guide names every exit code, and only commands that are there', () => 
 
     for (const [, option] of files.join('\n').matchAll(/`[^`\n]*?local-actions [^`\n]*?--([a-z]+)/g)) {
         assert.ok(help.includes(`--${option}`), option);
+    }
+});
+
+test('every link in the documentation leads somewhere', () => {
+    const root = new URL('..', import.meta.url);
+    const read = (page) => readFileSync(new URL(page, root), 'utf8');
+    const anchors = (text) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) => title.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-'));
+
+    for (const page of ['README.md', 'CONTRIBUTING.md', 'AGENTS.md', ...readdirSync(new URL('docs', root)).filter((name) => name.endsWith('.md')).map((name) => `docs/${name}`)]) {
+        for (const [, link] of read(page).matchAll(/(?:\]\(|href="|src(?:set)?=")(?!https?:)([^)"]+)/g)) {
+            const [path, anchor] = link.split('#');
+            const target = path ? new URL(path, new URL(page, root)) : new URL(page, root);
+            assert.ok(existsSync(target), `${page}: ${link}`);
+            assert.ok(!anchor || anchors(readFileSync(target, 'utf8')).includes(anchor), `${page}: ${link}`);
+        }
     }
 });
 

@@ -1,6 +1,15 @@
 # How it works
 
-One container for each repository holds the runner, the screen and [act](https://github.com/nektos/act). It sees your commits, puts runs in a queue, and gives each a fresh clone of its commit. Everything it knows is in a small SQLite database, in a Docker volume.
+You push a commit. Then:
+
+1. **It sees the push** in your repository on this computer, and finds the workflows that GitHub would start for it.
+2. **It puts a run in the queue.** A newer commit of the same branch takes the place of an older one.
+3. **It makes a fresh clone** of the commit, merged into the branch it goes to.
+4. **A job starts when there is room.** Until then it waits, and says why.
+5. **[act](https://github.com/nektos/act) runs the job** in a container of its own, and the screen shows it live.
+6. **It tells GitHub,** if you want that.
+
+One container for each repository holds the runner, the screen and act. Everything it knows is in a small SQLite database, in a Docker volume on this computer.
 
 ## What differs from GitHub
 
@@ -29,28 +38,4 @@ What it cannot promise: a job uses your network, and can reach the screen and pr
 
 Each has its own container, queue and budget. They do not count each other's jobs, but they all look at what is free.
 
-## Where things are in the code
-
-| File                | What it does                                      |
-| ------------------- | ------------------------------------------------- |
-| `lib/runner.mjs`    | Sees pushes, keeps the queue, carries out runs    |
-| `lib/run.mjs`       | The states of runs, jobs and steps                |
-| `lib/governor.mjs`  | Decides who may start, and how fast               |
-| `lib/gate.mjs`      | Stands between act and Docker                     |
-| `lib/report.mjs`    | What GitHub is told                               |
-| `public/say.js`     | The words on the screen                           |
-| `public/blocks.js`  | Reads a log into parts: tests, results, traces    |
-| `public/parts.js`   | Draws those parts                                 |
-| `public/`           | The screen: plain JavaScript, without a build step |
-
-## Colour
-
-The screen is black on white, or white on black. Colour is only for the state of something: green passed, red failed, amber is held back. What goes on now has the ink of the page. The names are at the top of `public/style.css`.
-
-## The map and the timeline
-
-`public/graph.js` draws the jobs as a route map: every job is a stop, and a line runs to each job that waits for it. Jobs that wait for the same several jobs share one junction. While a job runs, a train moves along its line, as far as the job probably is. `routesOf` counts where everything goes, and its tests keep lines away from stops they do not belong to. `public/kinds.js` guesses from a job's name which picture its stop gets. Before the first run, the first page plays an example on the same map. `public/tracks.js` draws when each job ran, and when the rest will probably run. `public/computer.js` is the panel at the side: how this computer does, and how much of it the jobs may use. What you change there is saved at once. The bar at the top shrinks with the scrolling: `app.js` sets how far, as `--fold`, and the style sheet draws every step from it.
-
-## UI SDK
-
-The controls, the timeline and the messages are web components of [UI SDK](https://ui-sdk.dev). They are in `public/ui/`, so nothing is fetched while you use the screen and nobody has to build anything. To add a part or take a new version, change `public/ui/entry.js` or `package.json`, then run `npm install` and `npm run ui`.
+The code itself is described under [contributing](../CONTRIBUTING.md).
