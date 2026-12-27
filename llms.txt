@@ -1,0 +1,14 @@
+# Local Actions
+
+> Runs a repository's GitHub Actions workflows on your own computer, in Docker, with a live screen and a command line that people and AI agents can use.
+
+## Docs
+
+- [Guide for AI agents](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/agents.md): how to check work, read what failed, and what each exit code means
+- [README](https://raw.githubusercontent.com/oilmonegov/local-actions/main/README.md): start, daily use, reports to GitHub
+- [Settings](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/settings.md): all of them, with their defaults
+- [How it works](https://raw.githubusercontent.com/oilmonegov/local-actions/main/docs/how-it-works.md): what differs from GitHub, and safety
+
+## Optional
+
+- [Working on the package itself](https://raw.githubusercontent.com/oilmonegov/local-actions/main/AGENTS.md)

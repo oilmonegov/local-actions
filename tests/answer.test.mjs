@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { delimiter, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { addNote, answerOf, exitOf, exits, guide, problemsOf, problemsText, shorten } from '../lib/answer.mjs';
+import { commit, git, temporary, write } from './helpers.mjs';
+
+const bin = fileURLToPath(new URL('../bin/local-actions.mjs', import.meta.url));
+const step = (key, conclusion, more = {}) => ({ key, name: `Step ${key}`, command: 'npm test', status: 'completed', conclusion, lines: 3, ...more });
+const job = (id, conclusion, more = {}) => ({ id, name: id, needs: [], status: conclusion ? 'completed' : 'in_progress', conclusion, startedAt: 1_000, completedAt: conclusion ? 5_000 : null, held: null, steps: [], ...more });
+const run = (conclusion, jobs, more = {}) => ({
+    number: 7, workflow: 'ci', file: '.github/workflows/ci.yml', branch: 'main', headSha: 'a'.repeat(40), pull: null, status: conclusion ? 'completed' : 'in_progress', conclusion, startedAt: 1_000, completedAt: conclusion ? 9_000 : null, jobs, annotations: [], ...more,
+});
+
+test('each ending has its own number, and what nobody looked at is no pass', () => {
+    const passed = run('success', [job('a', 'success')]);
+    const failed = run('failure', [job('a', 'failure')]);
+    const going = run(null, [job('a', null)]);
+    const unchecked = run('skipped', [job('mac', 'skipped', { unsupported: true })]);
+
+    assert.equal(exitOf([passed]), exits.passed);
+    assert.equal(exitOf([passed, run('skipped', [job('a', 'skipped')])]), exits.passed);
+    assert.equal(exitOf([passed, going]), exits.running);
+    assert.equal(exitOf([failed, going]), exits.failed);
+    assert.equal(exitOf([run('cancelled', [job('a', 'cancelled')])]), exits.failed);
+    assert.equal(exitOf([passed, unchecked]), exits.error);
+    assert.equal(answerOf(unchecked, '').state, 'unchecked');
+    assert.equal(new Set(Object.values(exits)).size, 5);
+});
+
+test('a problem is told with its command, its cause and the end of its log', async () => {
+    const one = run('failure', [job('tests', 'failure', { steps: [step('1', 'success'), step('2', 'failure')] }), job('lint', 'success')]);
+    const lines = ['\u001b[31mgetaddrinfo EAI_AGAIN registry.npmjs.org\u001b[0m', 'npm error failed to fetch'].map((text) => ({ text }));
+    const [problem, ...others] = await problemsOf(one, async (...asked) => {
+        assert.deepEqual(asked.slice(0, 2), ['tests', '2']);
+
+        return lines;
+    });
+
+    assert.equal(others.length, 0);
+    assert.deepEqual([problem.job, problem.step, problem.command], ['tests', '2', 'npm test']);
+    assert.match(problem.cause, /internet/);
+    assert.equal(problem.log[0], 'getaddrinfo EAI_AGAIN registry.npmjs.org');
+    assert.match(problemsText(7, [problem]), /local-actions log 7 --job tests --step 2/);
+});
+
+test('what went wrong around the steps is told too', async () => {
+    const one = run('failure', [], { annotations: [{ level: 'error', message: 'ci.yml cannot be read: it is empty' }, { level: 'warning', message: 'old' }] });
+
+    assert.deepEqual(await problemsOf(one, async () => []), [{ summary: 'ci.yml cannot be read: it is empty' }]);
+});
+
+test('answers are short, also when a log is one endless line', () => {
+    assert.deepEqual(shorten(['a', 'b', 'c'], 4), ['b', 'c']);
+    assert.deepEqual(shorten(['a', 'x'.repeat(50) + 'end'], 5), ['xxend']);
+    assert.deepEqual(shorten([]), []);
+    const answer = answerOf(run('success', [job('a', 'success')]), 'http://127.0.0.1:4500');
+    assert.equal(answer.url, 'http://localhost:4500/#/runs/7');
+    assert.equal(answer.seconds, 8);
+    assert.ok(!('problems' in answer) && !('pull' in answer) && !('waits' in answer.jobs[0]));
+});
+
+test('the note goes where agents look, once, and leaves the rest as it is', (t) => {
+    const folder = temporary(t);
+    const read = (name) => readFileSync(join(folder, name), 'utf8');
+    write(folder, { 'AGENTS.md': '# Ours\n\nBe kind.\n', 'CLAUDE.md': 'See @AGENTS.md\n', 'GEMINI.md': '# Gemini\n' });
+
+    assert.deepEqual(addNote(folder), ['AGENTS.md', 'GEMINI.md']);
+    assert.ok(read('AGENTS.md').startsWith('# Ours\n\nBe kind.\n\n<!-- local-actions -->'));
+    assert.equal(read('CLAUDE.md'), 'See @AGENTS.md\n');
+    assert.deepEqual(addNote(folder), []);
+
+    write(folder, { 'AGENTS.md': read('AGENTS.md').replace('Commit your work', 'Old words') + '\nAfter.\n' });
+    assert.deepEqual(addNote(folder), ['AGENTS.md']);
+    assert.match(read('AGENTS.md'), /Commit your work[^]*<!-- \/local-actions -->\n\nAfter\.\n$/);
+    assert.equal(read('AGENTS.md').split('<!-- local-actions -->').length, 2);
+});
+
+test('the guide names every exit code, and only commands that are there', () => {
+    const help = spawnSync(process.execPath, [bin, '--help'], { encoding: 'utf8' }).stdout;
+    const known = new Set([...help.matchAll(/^ {2}([a-z]+)/gm)].map(([, name]) => name).concat('resume', 'help'));
+    const files = [guide(), readFileSync(new URL('../README.md', import.meta.url), 'utf8')];
+
+    for (const code of Object.values(exits)) {
+        assert.match(guide(), new RegExp(`^\\| ${code} `, 'm'));
+    }
+
+    for (const [, name] of files.join('\n').matchAll(/(?:`|^)local-actions ([a-z]+)/gm)) {
+        assert.ok(known.has(name), name);
+    }
+
+    for (const [, option] of files.join('\n').matchAll(/`[^`\n]*?local-actions [^`\n]*?--([a-z]+)/g)) {
+        assert.ok(help.includes(`--${option}`), option);
+    }
+});
+
+/** The real command, with a runner that is made up and a "docker" that says it is on. */
+async function serve(t, answers) {
+    const folder = temporary(t);
+    const asked = [];
+    const server = createServer(async (request, response) => {
+        const chunks = await request.toArray();
+        const path = request.url.replace('/api/', '');
+        asked.push([request.method, path, chunks.length ? JSON.parse(Buffer.concat(chunks)) : null]);
+        const answer = answers[`${request.method} ${path.split('?')[0]}`];
+        response.writeHead(answer ? 200 : 422, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer ?? { message: `No ${path}` }));
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const app = join(folder, 'app');
+    write(folder, { 'app/a.txt': 'a' });
+    git(app, 'init', '--quiet', '--initial-branch=main');
+    commit(app, 'First');
+    write(folder, { 'bin/docker': DOCKER(server.address().port) });
+    chmodSync(join(folder, 'bin/docker'), 0o755);
+    const call = (...args) =>
+        new Promise((resolve) => {
+            const child = spawn(process.execPath, [bin, ...args], { cwd: app, env: { ...process.env, PATH: `${join(folder, 'bin')}${delimiter}${process.env.PATH}` } });
+            let [out, err] = ['', ''];
+            child.stdout.on('data', (text) => (out += text));
+            child.stderr.on('data', (text) => (err += text));
+            child.on('close', (code) => resolve({ code, out, err }));
+        });
+
+    return { call, asked, app };
+}
+
+const DOCKER = (port) => `#!/usr/bin/env node
+const name = process.argv.at(-1);
+console.log(JSON.stringify([{ State: { Running: true }, HostConfig: {}, NetworkSettings: { Ports: { '4400/tcp': [{ HostPort: '${port}' }] } }, Config: { Labels: { 'local-actions.instance': name.replace('local-actions-', '') } } }]));
+`;
+
+test('a check answers with its exit code, and with data alone on standard output', async (t) => {
+    const failed = run('failure', [job('tests', 'failure', { steps: [step('2', 'failure')] })]);
+    const { call, asked, app } = await serve(t, {
+        'POST runs': [run(null, [])],
+        'GET runs/7': failed,
+        'GET runs/7/log': { lines: [{ text: 'expected 1 to be 2' }, { text: 'other' }] },
+    });
+    write(app, { 'b.txt': 'not committed' });
+
+    const data = await call('check', '--json');
+    assert.equal(data.code, 1, data.err);
+    const answer = JSON.parse(data.out);
+    assert.deepEqual([answer.passed, answer.finished, answer.uncommitted], [false, true, 1]);
+    assert.deepEqual(answer.runs[0].problems[0].log, ['expected 1 to be 2', 'other']);
+    assert.match(data.err, /Not checked: 1 changed file/);
+    assert.deepEqual(asked[0], ['POST', 'runs', { branch: 'main' }]);
+
+    const words = await call('check');
+    assert.equal(words.code, 1);
+    assert.match(words.out, /It ran: npm test[^]*expected 1 to be 2/);
+
+    const found = await call('log', '7', '--find', 'EXPECTED');
+    assert.match(found.out, /expected 1 to be 2\n$/);
+    assert.doesNotMatch(found.out, /other/);
+});
+
+test('a check that takes too long says how to go on, and a wrong command is no failed check', async (t) => {
+    const going = run(null, [job('tests', null)]);
+    const { call, asked } = await serve(t, {
+        'POST runs': [going],
+        'GET runs/7': going,
+        'GET choices': { workflows: [{ file: 'ci.yml', name: 'ci', jobs: [{ id: 'tests', name: 'Tests' }] }] },
+    });
+    const [late, wrong, none, job404, nothing] = await Promise.all([
+        call('check', '--timeout', '1'), call('wait', 'x'), call('cancel'), call('check', '--job', 'nope', '--json'), call('show', '9'),
+    ]);
+
+    assert.equal(late.code, 3, late.err);
+    assert.match(late.err, /local-actions wait 7/);
+    assert.deepEqual([wrong.code, none.code, job404.code, nothing.code], [2, 2, 4, 4]);
+    assert.match(JSON.parse(job404.out).error, /No workflow has the job "nope"/);
+
+    asked.length = 0;
+    await call('run', '--job', 'Tests');
+    assert.deepEqual(asked.find(([method]) => method === 'POST')[2], { branch: 'main', file: 'ci.yml', jobs: ['Tests'] });
+});
