@@ -181,7 +181,9 @@ It fits when your workflows run on Linux, and you trust the code that you check.
 ## Remove it
 
 ```sh
-local-actions remove                    # in each repository: its container, runs and downloads
+# In each repository: its container, runs and downloads
+local-actions remove
+
 npm uninstall --global local-actions
 ```
 
