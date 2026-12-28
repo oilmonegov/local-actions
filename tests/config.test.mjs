@@ -16,6 +16,7 @@ test('a wrong or unknown setting is refused, with the file it is in', (t) => {
     assert.throws(() => readConfig(folder), /config\.json: Unknown setting "jobz"/);
     assert.throws(() => checkConfig({ jobs: 0 }), /"jobs" must be/);
     assert.throws(() => checkConfig({ watch: [] }), /"watch" must be/);
+    assert.doesNotThrow(() => checkConfig({ watch: ['pulls', 'main'] }));
     assert.throws(() => checkConfig({ caches: { a: '../up' } }), /"caches" must be/);
     assert.throws(() => checkConfig({ image: '--privileged' }), /"image" must be/);
 });

@@ -198,19 +198,25 @@ export function openSettings(machine, { ask, post }) {
         multiple: true,
         placeholder: 'Add a branch',
         empty: 'Not in the list. Press Enter to add it.',
-        value: Array.isArray(watch) ? watch : [],
+        value: Array.isArray(watch) ? watch.filter((name) => name !== 'pulls') : [],
         groups: [],
     });
-    const named = h('div', { class: 'row', hidden: kind !== 'some' }, branches);
+    const alsoPulls = h(
+        'label',
+        { class: 'row switch' },
+        h('span', { class: 'words' }, h('span', { class: 'name' }, 'Also pull requests'), h('small', {}, 'Each new commit on an open one')),
+        h('ui-switch', { name: 'alsoPulls', value: 'on', 'default-checked': Array.isArray(watch) && watch.includes('pulls') }, h('ui-switch-thumb')),
+    );
+    const named = h('div', { hidden: kind !== 'some' }, h('div', { class: 'row' }, branches), github ? alsoPulls : null);
     const body = form(
         async () => {
-            const names = branches.value;
+            const data = new FormData(body);
+            const names = [...(kind === 'some' && github && data.has('alsoPulls') ? ['pulls'] : []), ...branches.value];
 
-            if (kind === 'some' && !names.length) {
+            if (kind === 'some' && !branches.value.length) {
                 throw new Error('Name at least one branch.');
             }
 
-            const data = new FormData(body);
             await post('settings', {
                 jobs,
                 cpuShare: Number(data.get('cpuShare')) / 100,

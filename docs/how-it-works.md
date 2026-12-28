@@ -30,7 +30,7 @@ One container for each repository holds the runner, the screen and act. Everythi
 - **Your repository cannot be changed.** It is mounted read-only.
 - **It removes only what it made,** which it writes down.
 - **Files in the repository cannot change how it is checked.** act's own settings files (`.actrc`, `.env`, `.secrets`) are not read.
-- **Your login** is used only with `--github`, `--report` or `watch: "pulls"`, only for the GitHub it belongs to, and never handed to a job. Whoever can use Docker on this computer can read it.
+- **Your login** is used only with `--github`, `--report` or `watch` with `"pulls"` in it, only for the GitHub it belongs to, and never handed to a job. Whoever can use Docker on this computer can read it.
 
 What it cannot promise: a job uses your network, and can reach the screen and pretend to be you. A job is a container, not a wall. So run code that you trust.
 

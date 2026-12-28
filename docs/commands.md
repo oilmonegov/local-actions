@@ -60,7 +60,7 @@ For `up`:
 | Option                  | What it does                                                                     |
 | ----------------------- | -------------------------------------------------------------------------------- |
 | `--jobs <number>`       | How many jobs at once, or `auto` for what fits                                   |
-| `--watch <what>`        | What starts by itself: `all`, `pulls`, `none`, or branches like `main,develop`   |
+| `--watch <what>`        | What starts by itself: `all`, `pulls`, `none`, or branches like `main,develop`. Put `pulls` in the list for both: `pulls,main` |
 | `--github`              | Uses your `gh` login to find pull requests. `--no-github` turns it off           |
 | `--report`              | The same, and tells GitHub how each run ends. `--no-report` turns it off         |
 | `--port <number>`       | Uses this port                                                                   |

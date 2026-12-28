@@ -15,7 +15,7 @@ const usage = `Local Actions ${version}: your GitHub Actions workflows, on this 
 Usage: local-actions [command]     (inside a git repository)
 
   up                    Start it, and show where the screen is. This is also what no command does.
-      --watch <what>      What starts by itself: all, pulls, none, or branches (main,feature/x)
+      --watch <what>      What starts by itself: all, pulls, none, or branches (main,feature/x). Add pulls to a list for both (pulls,main)
       --jobs <n|auto>     The budget: how many jobs at once (2)
       --github            Use your "gh" login, to find pull requests
       --report            The same, and tell GitHub how each run ends
@@ -204,7 +204,7 @@ async function start(print = (text) => console.log(text)) {
     const watching = watch ?? now?.watch ?? kept?.watch ?? config.watch;
     const report = options.report ?? kept?.report ?? false;
     const isWithGitHub = options.github ?? kept?.github ?? false;
-    const needsGitHub = report || isWithGitHub || watching === 'pulls';
+    const needsGitHub = report || isWithGitHub || watching === 'pulls' || (Array.isArray(watching) && watching.includes('pulls'));
     const remote = git('remote', 'get-url', 'origin');
 
     const site = parseRemote(remote, config.repository);

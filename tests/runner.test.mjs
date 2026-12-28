@@ -128,6 +128,27 @@ test('for pull requests, it checks each new commit against its own base, and lea
     assert.deepEqual(store.runs.map(({ pull, base }) => [pull, base]), [[4, 'release'], [4, 'release']]);
 });
 
+test('pull requests and named branches can be watched together', async (t) => {
+    let pulls = [];
+    const github = { openPulls: async () => pulls, web: '' };
+    const { runner, store, push } = await setUp(t, { config: { watch: ['pulls', 'release'] }, github });
+    await runner.look();
+    const sha = push('feature/x', 'Change');
+    pulls = [{ number: 4, branch: 'feature/x', sha, base: 'main', isFork: false }];
+    runner.pullsAsked = 0;
+    await runner.look();
+    assert.deepEqual(store.runs.map(({ pull }) => pull), [4, 4]);
+
+    push('release', 'Merge');
+    await runner.look();
+    assert.deepEqual(store.runs.slice(0, 2).map(({ branch }) => branch), ['release', 'release']);
+
+    push('other', 'No pull request, not named');
+    await runner.look();
+    assert.equal(store.runs.length, 4);
+    assert.equal(runner.wants('pulls'), false, '"pulls" in the list is not a branch');
+});
+
 test('who asks again for a commit that still waits gets the same run', async (t) => {
     const { runner, store } = await setUp(t);
     const [first] = await runner.requestByHand({ branch: 'main' });
