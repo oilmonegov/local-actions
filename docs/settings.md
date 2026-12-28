@@ -15,7 +15,7 @@ Put what your whole team should share in `.local-actions/config.json`. What you 
 
 | Setting         | Default | Choose                                                                                     |
 | --------------- | ------- | ------------------------------------------------------------------------------------------ |
-| `watch`         | `"all"` | `"all"`: every branch you push. `"pulls"`: open pull requests. `["main"]`: only these. `false`: nothing |
+| `watch`         | `"all"` | `"all"`: every branch you push. `"pulls"`: open pull requests. `["main"]`: only these. `["pulls", "main"]`: open pull requests and pushes to `main`. `false`: nothing |
 | `defaultBranch` | found   | The branch that yours go to                                                                |
 
 With `"all"`, a branch counts when you push it from this computer. The default branch, and branches you name, count when `git pull` or `git fetch` brings them too.

@@ -105,7 +105,7 @@ function slider(name, key, title, budget, tell, onBudget) {
     );
 }
 
-const watched = (watch) => (Array.isArray(watch) ? watch.join(', ') : { all: 'Every push', pulls: 'Pull requests' }[watch] ?? 'Nothing');
+const watched = (watch) => (Array.isArray(watch) ? watch.map((name) => (name === 'pulls' ? 'Pull requests' : name)).join(', ') : { all: 'Every push', pulls: 'Pull requests' }[watch] ?? 'Nothing');
 
 export function computer(machine, samples, running, { onBudget, onSettings }) {
     if (!machine) {
