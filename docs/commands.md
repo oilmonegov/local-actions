@@ -20,8 +20,21 @@ Without a branch, it is the one you are on. For `check` and `run`:
 | `--job <name>`      | Only this job, with what it needs. Can be given more than once         |
 | `--pull <number>`   | A pull request instead of a branch. Needs `up --github` or `up --report` |
 | `--timeout <seconds>` | Waits at most this long. The run itself goes on                      |
+| `--if-missing`      | For `run` only: queues only the workflows with no run yet at this commit |
 
 When you ask again for a commit that is still being checked, you get the run that goes on, not a second one.
+
+### Run only what is missing
+
+`local-actions run --pull 12 --if-missing` queues only the workflows that have no run yet at the newest commit of the pull request. A schedule can call it as often as it likes, also while the watcher is on.
+
+- A workflow has a run when one at this commit is waiting, running or done. **A failed run counts as done**, so it is not run again. It does not matter who started it.
+- A cancelled run does not count, and neither does one of single jobs (`--job`).
+- When nothing is missing, it prints `already queued, running or done for <commit>`. With `--json`, the runs it found are listed with `"already": true`.
+- **Exit code 0 does not mean that the checks passed.** It means that the command did what you asked. To know how the checks went, use `local-actions show <run>`.
+- The history keeps about the last 200 runs. A commit whose run is gone from it counts as missing.
+
+It does not go with `--job` or `--wait`.
 
 ## See what happened
 

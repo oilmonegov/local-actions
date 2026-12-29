@@ -221,3 +221,31 @@ test('the pages that name the JSON fields name the addresses too', () => {
         assert.match(readFileSync(new URL(`../docs/${page}`, import.meta.url), 'utf8'), /`pullUrl`[^]*`commitUrl`/);
     }
 });
+
+test('"--if-missing" says when nothing was queued, and names only what is new', async (t) => {
+    const found = run('failure', [], { already: true });
+    const answers = { 'POST runs': [found] };
+    const { call, asked } = await serve(t, answers);
+
+    const nothing = await call('run', '--if-missing');
+    assert.deepEqual([nothing.code, nothing.out], [0, 'already queued, running or done for aaaaaaa\n'], nothing.err);
+    assert.deepEqual(asked[0], ['POST', 'runs', { branch: 'main', ifMissing: true }]);
+
+    answers['POST runs'] = [found, run(null, [], { number: 8 })];
+    const some = await call('run', '--if-missing');
+    assert.equal(some.code, 0, some.err);
+    assert.match(some.out, /^Run 8 \(ci\): http:\/\/localhost:\d+\/#\/runs\/8\n$/);
+
+    const data = await call('run', '--if-missing', '--json');
+    assert.equal(data.code, 0, data.err);
+    assert.deepEqual(JSON.parse(data.out).runs.map(({ run: number, already }) => [number, already]), [[7, true], [8, undefined]]);
+
+    asked.length = 0;
+    for (const [args, why] of [[['run', '--job', 'a'], /--job/], [['run', '--wait'], /--wait/], [['check'], /only for "run"/], [['status'], /only for "run"/], [[], /only for "run"/]]) {
+        const refused = await call(...args, '--if-missing');
+        assert.equal(refused.code, 2, args.join(' '));
+        assert.match(refused.err, why);
+    }
+
+    assert.deepEqual(asked, []);
+});

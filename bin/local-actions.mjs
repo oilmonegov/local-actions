@@ -28,6 +28,8 @@ Usage: local-actions [command]     (inside a git repository)
       --workflow <file>   One workflow, like ci.yml
       --job <name>        Only this job, with what it needs. Can be given more than once
       --wait              Wait, and answer 0 only when all passed
+      --if-missing        Only the workflows with no run yet at this commit. A failed run counts as done, a cancelled one
+                          does not. Answering 0 does not mean that the checks passed. Not with --job or --wait
   check [branch]        run --wait. It starts Local Actions if it is not on, and says what is wrong
       --timeout <s>       Wait at most this many seconds
   wait [run]            Go on waiting for a run
@@ -58,6 +60,7 @@ const { values: options, positionals } = (() => {
             allowPositionals: true,
             allowNegative: true,
             options: {
+                'if-missing': { type: 'boolean' },
                 watch: { type: 'string' },
                 jobs: { type: 'string' },
                 github: { type: 'boolean' },
@@ -294,14 +297,20 @@ async function run(isWaiting) {
     }
 
     const file = options.workflow || options.job ? await findWorkflow(url, options.workflow) : null;
-    const runs = await ask(url, 'runs', { ...(pull ? { pull } : { branch }), ...(file ? { file } : {}), ...(options.job ? { jobs: options.job } : {}) });
+    const runs = await ask(url, 'runs', { ...(pull ? { pull } : { branch }), ...(file ? { file } : {}), ...(options.job ? { jobs: options.job } : {}), ...(options['if-missing'] ? { ifMissing: true } : {}) });
 
     if (!runs.length) {
         throw new Error('No workflow starts for this, so nothing was checked.');
     }
 
     if (!options.json) {
-        runs.forEach(({ number, workflow }) => console.log(`Run ${number} (${workflow}): ${url.replace('127.0.0.1', 'localhost')}/#/runs/${number}`));
+        const made = runs.filter(({ already }) => !already);
+
+        if (!made.length) {
+            console.log(`already queued, running or done for ${runs[0].headSha.slice(0, 7)}`);
+        }
+
+        made.forEach(({ number, workflow }) => console.log(`Run ${number} (${workflow}): ${url.replace('127.0.0.1', 'localhost')}/#/runs/${number}`));
     }
 
     if (isWaiting) {
@@ -619,6 +628,14 @@ try {
     } else if (!commands[command]) {
         say(`There is no command "${command}".\n\n${usage}`);
         process.exitCode = exits.usage;
+    } else if (options['if-missing'] && (command !== 'run' || options.job || options.wait)) {
+        const why =
+            command !== 'run'
+                ? '--if-missing is only for "run".'
+                : options.job
+                  ? '--if-missing is about whole workflows, so it does not go with --job.'
+                  : '--if-missing does not go with --wait: a run that is there already may have failed, and nothing new would be waited for.';
+        throw Object.assign(new Error(why), { exit: exits.usage });
     } else {
         await commands[command]();
     }

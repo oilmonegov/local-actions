@@ -32,6 +32,9 @@ Keep `--timeout`, in seconds, below the time that your own tool gives a command.
 | List the last runs                    | `local-actions status`                                      |
 | Run again only what failed            | `local-actions rerun <run> --failed`                        |
 | Stop a run that you started           | `local-actions cancel <run>`                                |
+| Queue what a pull request still misses | `local-actions run --pull <n> --if-missing`                |
+
+`--if-missing` starts only the workflows with no run yet at the newest commit. A run that waits, runs, passed or failed counts, so failed checks are not run again. A cancelled run does not count. Here exit code 0 does not mean that the checks passed, only that nothing is left to queue: see `local-actions show <run>`.
 
 Add `--json` to any of these for one JSON object on standard output. Everything else goes to standard error.
 
