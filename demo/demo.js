@@ -15,7 +15,13 @@
         steps: names.map((one, index) => step(String(index), one, 'queued', null, index === 2 ? 'npm ci' : index === 3 ? 'npm test -- --coverage' : null)),
         ...more,
     });
-    const run = (number, title, more) => ({
+    /** The server works these out from the remote. Here they are made up with the rest. */
+    const linked = (one) => ({
+        ...one,
+        commitUrl: `https://github.com/acme/bookings/commit/${one.headSha}`,
+        ...(one.pull && { pullUrl: `https://github.com/acme/bookings/pull/${one.pull}` }),
+    });
+    const run = (number, title, more) => linked({
         number, title, workflow: 'CI', file: '.github/workflows/ci.yml', event: 'pull_request', base: 'main', pull: null,
         partial: false, attemptOf: null, headSha: (number * 7919 + 0xa1b2c3d).toString(16).padEnd(40, 'c4e8a1'), baseSha: '9'.repeat(40),
         status: 'completed', conclusion: 'success', annotations: [], artifacts: [], report: { state: 'sent' }, place: number,

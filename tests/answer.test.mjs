@@ -196,3 +196,28 @@ test('a check that takes too long says how to go on, and a wrong command is no f
     await call('run', '--job', 'Tests');
     assert.deepEqual(asked.find(([method]) => method === 'POST')[2], { branch: 'main', file: 'ci.yml', jobs: ['Tests'] });
 });
+
+test('an answer has the addresses of a run only where they are known', async (t) => {
+    const commitUrl = `https://github.com/acme/app/commit/${'a'.repeat(40)}`;
+    const pullUrl = 'https://github.com/acme/app/pull/3';
+    const passed = (number, more) => run('success', [job('a', 'success')], { number, ...more });
+    const all = [passed(3, { pull: 3, pullUrl, commitUrl }), passed(2, { commitUrl }), passed(1, {})];
+    const { call } = await serve(t, { 'GET runs': all, 'GET runs/3': all[0], 'GET runs/2': all[1], 'GET runs/1': all[2] });
+    const status = JSON.parse((await call('status', '--json')).out).runs;
+    assert.deepEqual(status.map((one) => [one.pullUrl, one.commitUrl]), [[pullUrl, commitUrl], [undefined, commitUrl], [undefined, undefined]]);
+    assert.deepEqual(status.map((one) => ['pullUrl' in one, 'commitUrl' in one]), [[true, true], [false, true], [false, false]]);
+
+    const shown = await Promise.all([3, 2, 1].map((number) => call('show', String(number), '--json')));
+    assert.deepEqual(shown.map(({ out }) => Object.keys(JSON.parse(out)).filter((key) => /Url$/.test(key))), [['pullUrl', 'commitUrl'], ['commitUrl'], []]);
+    assert.equal(JSON.parse(shown[0].out).pullUrl, pullUrl);
+
+    assert.ok((await call('show', '3')).out.includes(`\n  ${pullUrl}\n  ${commitUrl}\n`));
+    const bare = (await call('show', '1')).out;
+    assert.doesNotMatch(bare, /github|null|undefined/);
+});
+
+test('the pages that name the JSON fields name the addresses too', () => {
+    for (const page of ['agents.md', 'commands.md']) {
+        assert.match(readFileSync(new URL(`../docs/${page}`, import.meta.url), 'utf8'), /`pullUrl`[^]*`commitUrl`/);
+    }
+});

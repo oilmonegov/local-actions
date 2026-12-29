@@ -1084,17 +1084,17 @@ label.setting {
 .queue .text {
     display: grid;
 }
-.queue :is(a, small),
-.rows a {
+.queue :is(a:not(.out), small),
+.rows a:not(.out) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.queue a {
+.queue a:not(.out) {
     font-weight: 550;
 }
-.queue a:not(:hover),
-.rows a {
+.queue a:not(.out, :hover),
+.rows a:not(.out) {
     text-decoration: none;
 }
 .queue li button + button {
@@ -1138,16 +1138,21 @@ label.setting {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.rows a {
+.rows a:not(.out) {
     font-size: 15.5px;
     font-weight: 600;
     letter-spacing: -0.012em;
 }
-.rows a::after {
+.rows a:not(.out)::after {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: 12px;
+}
+/* Above the link that covers the row, so that a click goes to GitHub. */
+.rows .out {
+    position: relative;
+    z-index: 1;
 }
 .rows :is(.time, .when) {
     text-align: right;

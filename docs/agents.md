@@ -45,6 +45,8 @@ Add `--json` to any of these for one JSON object on standard output. Everything 
             "run": 12,
             "state": "failed",
             "url": "http://localhost:4500/#/runs/12",
+            "pullUrl": "https://github.com/acme/bookings/pull/7",
+            "commitUrl": "https://github.com/acme/bookings/commit/4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345",
             "jobs": [{ "id": "tests", "name": "Tests", "state": "failed", "seconds": 48 }],
             "problems": [
                 { "job": "tests", "step": "3", "name": "Tests: npm test", "command": "npm test", "summary": "2 tests failed.", "log": ["…"] }
@@ -55,6 +57,8 @@ Add `--json` to any of these for one JSON object on standard output. Everything 
 ```
 
 States are `queued`, `running`, `waiting`, `passed`, `failed`, `cancelled`, `skipped` and `unchecked` (it needs a machine that is not here). A problem has a `cause` and a `todo` when the log leaves no doubt, for example that there was no internet. Then the code is not to blame.
+
+`pullUrl` and `commitUrl` are the addresses of the run on GitHub. `pullUrl` is missing for a run without a pull request. Both are missing when the remote `origin` is not on GitHub. A commit that you have not pushed has a `commitUrl` too, which GitHub does not find until you push.
 
 ## Rules
 

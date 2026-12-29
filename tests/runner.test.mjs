@@ -399,3 +399,48 @@ test('the screen keeps up while a job never stops writing', async (t) => {
 
     assert.ok(shown >= 2 && shown <= 6, `shown ${shown} times`);
 });
+
+test('the server gives each run its addresses on GitHub, and saves neither', async (t) => {
+    const { runner, store, governor } = await setUp(t);
+    const app = createApp({ runner, store, governor, about: {} });
+    const server = createServer((request, response) => app.handle(request, response));
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    const api = `http://127.0.0.1:${server.address().port}/api/`;
+    const events = await fetch(`${api}events`);
+    const heard = events.body.pipeThrough(new TextDecoderStream()).getReader();
+    t.after(async () => {
+        await heard.cancel();
+        server.close();
+    });
+    const ask = async (path, body) =>
+        (await fetch(api + path, body ? { method: 'POST', headers: { 'x-local-actions': '1' }, body: JSON.stringify(body) } : {})).json();
+    const web = 'https://github.example.com/acme/app';
+    const urls = (run) => [run.commitUrl, run.pullUrl];
+
+    // Stored while there was no remote, like a run from before this change.
+    const [bare] = await ask('runs', { branch: 'main' });
+    assert.ok(!('commitUrl' in bare) && !('pullUrl' in bare));
+
+    runner.remote = { web, repository: 'acme/app' };
+    const stored = store.runs.at(-1);
+    const commit = `${web}/commit/${stored.headSha}`;
+    assert.deepEqual(urls(await ask(`runs/${stored.number}`)), [commit, undefined]);
+    stored.pull = 7;
+    const both = [commit, `${web}/pull/7`];
+    assert.deepEqual(urls(await ask(`runs/${stored.number}`)), both);
+    assert.deepEqual(urls((await ask('runs')).find(({ number }) => number === stored.number)), both);
+    assert.equal((await ask('runs', { branch: 'main' }))[0].commitUrl, commit);
+    assert.equal((await ask(`runs/${stored.number}/rerun`, {})).commitUrl, commit);
+
+    let text = '';
+    runner.emit('run', stored);
+
+    while (!text.includes(`"pullUrl":"${web}/pull/7"`)) {
+        const { value, done } = await heard.read();
+        assert.ok(!done);
+        text += value;
+    }
+
+    assert.match(text, /"commitUrl":"https:\/\/github\.example\.com/);
+    assert.ok(store.runs.every((run) => !('commitUrl' in run) && !('pullUrl' in run)));
+});

@@ -474,7 +474,8 @@ const commands = {
             return;
         }
 
-        console.log(`${marks[stateOf(one)]} Run ${one.number}, ${one.workflow} on ${one.branch}@${one.headSha.slice(0, 7)}: ${answer.state}\n  ${answer.url}`);
+        console.log(`${marks[stateOf(one)]} Run ${one.number}, ${one.workflow} on ${one.branch}@${one.headSha.slice(0, 7)}: ${answer.state}`);
+        [answer.url, answer.pullUrl, answer.commitUrl].filter(Boolean).forEach((address) => console.log(`  ${address}`));
         one.jobs.forEach((job) => console.log(`  ${job.held ? marks.queued : marks[stateOf(job)]} ${job.name}${job.held ? ` waits: ${job.held}` : ''}`));
         console.log(problemsText(one.number, answer.problems ?? []));
     },
