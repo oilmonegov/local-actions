@@ -136,12 +136,17 @@ If it passed and you push it afterwards, that commit is not checked a second tim
 | Check this branch                 | `local-actions check`                               |
 | Check one workflow, or one job    | `local-actions check --workflow ci --job tests`     |
 | Check a pull request              | `local-actions check --pull 12` (after `up --github`) |
+| Queue only what has no run yet    | `local-actions run --pull 12 --if-missing`          |
 | Run again only what failed        | `local-actions rerun 12 --failed`                   |
 | Search a log                      | `local-actions log 12 --find "TypeError"`           |
 | Hold the queue, and let it go on  | `local-actions pause`, `local-actions resume`       |
 | Stop it, and keep its runs        | `local-actions down`                                |
 
 [All commands](docs/commands.md)
+
+With `--if-missing`, a run that failed counts as done and a cancelled one does not. Exit code 0 then does not mean the checks passed.
+
+Every run on the screen links to its commit on GitHub, and to its pull request when it has one.
 
 ### When something breaks
 

@@ -3,7 +3,7 @@ import { h } from './dom.js';
 import { band } from './band.js';
 import { graph, triggerOf } from './graph.js';
 import { icon, stateOf } from './icons.js';
-import { source } from './runs.js';
+import { about, out } from './runs.js';
 import { brokenTests, detail, explain, lastWord, list, problemText, sayJob, sayStep, verdict } from './say.js';
 import { plainOf, readBlocks } from './blocks.js';
 import { readLine } from './log.js';
@@ -26,7 +26,7 @@ function head(run, machine, { onCancel, onRerun, onReport }, isSmall, ...childre
         {
             isSmall,
             title: h('h1', {}, verdict(run)),
-            about: [h('strong', {}, run.title), ` ${source(run)}`],
+            about: about(run),
             more: isSmall ? null : detail(run),
             note: reports[run.report?.state] ?? null,
             actions:
@@ -110,7 +110,7 @@ function facts(run, machine) {
         Workflow: `${run.workflow} (${run.file})`,
         'Started by': triggerOf(run),
         Branch: run.base ? `${run.branch}, merged into ${run.base}` : run.branch,
-        Commit: run.headSha,
+        Commit: out(run.commitUrl, run.headSha),
         Run: run.attemptOf ? `${run.number}, again after ${run.attemptOf}` : run.number,
         Started: run.startedAt ? new Date(run.startedAt).toLocaleString() : null,
         'Memory at most': run.jobs.some(({ peakMemory }) => peakMemory)

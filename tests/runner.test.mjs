@@ -399,3 +399,132 @@ test('the screen keeps up while a job never stops writing', async (t) => {
 
     assert.ok(shown >= 2 && shown <= 6, `shown ${shown} times`);
 });
+
+test('the server gives each run its addresses on GitHub, and saves neither', async (t) => {
+    const { runner, store, governor } = await setUp(t);
+    const app = createApp({ runner, store, governor, about: {} });
+    const server = createServer((request, response) => app.handle(request, response));
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    const api = `http://127.0.0.1:${server.address().port}/api/`;
+    const events = await fetch(`${api}events`);
+    const heard = events.body.pipeThrough(new TextDecoderStream()).getReader();
+    t.after(async () => {
+        await heard.cancel();
+        server.close();
+    });
+    const ask = async (path, body) =>
+        (await fetch(api + path, body ? { method: 'POST', headers: { 'x-local-actions': '1' }, body: JSON.stringify(body) } : {})).json();
+    const web = 'https://github.example.com/acme/app';
+    const urls = (run) => [run.commitUrl, run.pullUrl];
+
+    // Stored while there was no remote, like a run from before this change.
+    const [bare] = await ask('runs', { branch: 'main' });
+    assert.ok(!('commitUrl' in bare) && !('pullUrl' in bare));
+
+    runner.remote = { web, repository: 'acme/app' };
+    const stored = store.runs.at(-1);
+    const commit = `${web}/commit/${stored.headSha}`;
+    assert.deepEqual(urls(await ask(`runs/${stored.number}`)), [commit, undefined]);
+    stored.pull = 7;
+    const both = [commit, `${web}/pull/7`];
+    assert.deepEqual(urls(await ask(`runs/${stored.number}`)), both);
+    assert.deepEqual(urls((await ask('runs')).find(({ number }) => number === stored.number)), both);
+    assert.equal((await ask('runs', { branch: 'main' }))[0].commitUrl, commit);
+    assert.equal((await ask(`runs/${stored.number}/rerun`, {})).commitUrl, commit);
+
+    let text = '';
+    runner.emit('run', stored);
+
+    while (!text.includes(`"pullUrl":"${web}/pull/7"`)) {
+        const { value, done } = await heard.read();
+        assert.ok(!done);
+        text += value;
+    }
+
+    assert.match(text, /"commitUrl":"https:\/\/github\.example\.com/);
+    assert.ok(store.runs.every((run) => !('commitUrl' in run) && !('pullUrl' in run)));
+});
+
+const ofCi = '.github/workflows/ci.yml';
+const end = (run, conclusion) => Object.assign(run, { status: conclusion ? 'completed' : 'in_progress', conclusion });
+
+test('only what is missing is queued: a run that waits, runs, passed or failed counts, also the watcher made it', async (t) => {
+    const { app, runner, store, push } = await setUp(t);
+    push('feature/x', 'Change');
+    await runner.look();
+    const made = store.runs.length;
+    const ask = async () => (await runner.requestByHand({ branch: 'feature/x', ifMissing: true })).map(({ number, already }) => [number, already]);
+    const found = [...store.runs].reverse().map(({ number }) => [number, true]);
+
+    for (const [status, conclusion] of [['queued', null], ['in_progress', null], ['completed', 'success'], ['completed', 'failure'], ['completed', 'skipped']]) {
+        store.runs.forEach((run) => Object.assign(run, { status, conclusion }));
+        assert.deepEqual((await ask()).sort(), found, `${status} ${conclusion}`);
+    }
+
+    // The base branch has moved since, and the event makes no difference either.
+    git(app, 'switch', '--quiet', 'main');
+    push('main', 'The base moves', { 'other.txt': 'x' });
+    store.runs.forEach((run) => (run.event = 'push'));
+    assert.deepEqual((await ask()).sort(), found);
+    assert.equal(store.runs.length, made);
+});
+
+test('a cancelled or partial run does not count, nor one of an older commit', async (t) => {
+    const { runner, store, push } = await setUp(t);
+    push('feature/x', 'One');
+    const ask = (more = {}) => runner.requestByHand({ branch: 'feature/x', ifMissing: true, ...more });
+    await runner.requestByHand({ branch: 'feature/x', file: ofCi, jobs: ['a'] });
+    const [only] = await ask({ file: ofCi });
+    assert.equal(only.already, undefined);
+    assert.equal(store.runs.length, 2, 'the partial one did not count, and only this workflow was looked at');
+
+    const both = await ask();
+    assert.deepEqual(both.map(({ already }) => already), [true, undefined], 'only the missing one is queued');
+
+    end(store.find(only.number), 'cancelled');
+    const [again] = await ask({ file: ofCi });
+    assert.equal(again.already, undefined);
+
+    // A later one was cancelled: the older one still counts.
+    end(store.find(again.number), 'failure');
+    const later = await runner.rerun(store.find(again.number), false);
+    end(later, 'cancelled');
+    assert.deepEqual((await ask({ file: ofCi })).map(({ number, already }) => [number, already]), [[again.number, true]]);
+
+    push('feature/x', 'Two');
+    assert.deepEqual((await ask()).map(({ already }) => already), [undefined, undefined]);
+});
+
+test('requests that overlap make one run per workflow', async (t) => {
+    const byHand = (runner) => runner.requestByHand({ branch: 'feature/x', ifMissing: true });
+    const orders = [
+        [byHand, byHand],
+        [(runner) => runner.look(), byHand],
+        [byHand, (runner) => runner.look()],
+    ];
+
+    for (const [first, second] of orders) {
+        const { runner, store, push } = await setUp(t);
+        // The broken one is a run that has failed as soon as it is there.
+        push('feature/x', 'Change', { '.github/workflows/bad.yml': 'jobs: [' });
+        await Promise.all([first(runner), second(runner)]);
+
+        assert.deepEqual(store.runs.map(({ file }) => file.split('/').at(-1)).sort(), ['bad.yml', 'ci.yml', 'only-here.yml']);
+    }
+});
+
+test('the server takes "ifMissing" from the command, and only as true or false', async (t) => {
+    const { ask, store } = await serve(t);
+    const post = (more) => ask('POST', '/api/runs', { body: { branch: 'main', ...more } });
+    const first = JSON.parse((await post({ ifMissing: true })).text);
+    const again = JSON.parse((await post({ ifMissing: true })).text);
+
+    assert.deepEqual(first.map(({ already }) => already), [undefined]);
+    assert.deepEqual(again.map(({ number, already }) => [number, already]), [[first[0].number, true]]);
+
+    for (const ifMissing of ['yes', 1, null]) {
+        assert.equal((await post({ ifMissing })).status, 422, String(ifMissing));
+    }
+
+    assert.equal(store.runs.length, 1);
+});

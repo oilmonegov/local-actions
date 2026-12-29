@@ -13,13 +13,24 @@ import { print, tracks } from './tracks.js';
 
 const link = (run) => `#/runs/${run.number}`;
 
-/** Where a run comes from, for a reader: a pull request goes before a branch. */
-export const source = (run) => (run.pull ? `in pull request ${run.pull}` : `on ${run.branch}`);
+/** A link to GitHub in a new tab, or only the words where the address is not known. */
+export const out = (address, text) => (address ? h('a', { class: 'out', href: address, target: '_blank', rel: 'noreferrer' }, text) : String(text));
 
-const meta = (run) => [run.workflow, run.pull ? `pull request ${run.pull}` : run.branch, run.partial ? 'some jobs' : null].filter(Boolean).join(' · ');
+const commit = (run) => out(run.commitUrl, run.headSha.slice(0, 7));
+const dotted = (parts) => parts.filter(Boolean).flatMap((part, index) => (index ? [' · ', part] : [part]));
+
+// The links come before a branch, so that a long name never cuts them off.
+const meta = (run) =>
+    dotted([run.workflow, run.pull ? ['pull request ', out(run.pullUrl, run.pull)] : null, commit(run), run.pull ? null : run.branch, run.partial ? 'some jobs' : null]);
 
 const heading = (run) => h('h2', {}, h('a', { href: link(run) }, verdict(run)));
-const about = (run) => [h('strong', {}, run.title), ` ${source(run)}`];
+/** Where a run comes from, for a reader: a pull request goes before a branch. */
+export const about = (run) => [
+    h('strong', {}, run.title),
+    run.pull ? [' in pull request ', out(run.pullUrl, run.pull)] : ` on ${run.branch}`,
+    ' at ',
+    commit(run),
+];
 
 /** The way the jobs go, as wide as the page. One job has no way to show. */
 const way = (run, width) => (run.jobs.length > 1 ? graph(run, { base: link(run), width }) : null);
@@ -109,7 +120,7 @@ function queue(runs, machine, { onFirst, onCancel, onPause }) {
                               'span',
                               { class: 'text' },
                               h('a', { href: link(run) }, run.title),
-                              h('small', {}, `${run.workflow} · ${run.branch}`),
+                              h('small', {}, dotted([run.workflow, run.pull ? ['pull request ', out(run.pullUrl, run.pull)] : null, commit(run), run.branch])),
                           ),
                           index > 0 &&
                               h(
