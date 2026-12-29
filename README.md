@@ -135,6 +135,7 @@ If it passed and you push it afterwards, that commit is not checked a second tim
 | --------------------------------- | --------------------------------------------------- |
 | Check this branch                 | `local-actions check`                               |
 | Check one workflow, or one job    | `local-actions check --workflow ci --job tests`     |
+| Check a repository from elsewhere | `local-actions check --repo ../bookings`           |
 | Check a pull request              | `local-actions check --pull 12` (after `up --github`) |
 | Queue only what has no run yet    | `local-actions run --pull 12 --if-missing`          |
 | Run again only what failed        | `local-actions rerun 12 --failed`                   |
