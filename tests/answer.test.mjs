@@ -31,6 +31,38 @@ test('each ending has its own number, and what nobody looked at is no pass', () 
     assert.equal(new Set(Object.values(exits)).size, 5);
 });
 
+test('only a cancelled run says why, and its exit code is the same', () => {
+    const reason = 'cancelled by user';
+    const stopped = run('cancelled', [job('a', 'cancelled')], { reason });
+
+    assert.deepEqual([answerOf(stopped, '').state, answerOf(stopped, '').reason], ['cancelled', reason]);
+    assert.equal(exitOf([stopped]), exits.failed);
+    assert.ok(!('reason' in answerOf(run('cancelled', []), '')));
+
+    for (const conclusion of ['success', 'failure', 'skipped', null]) {
+        assert.ok(!('reason' in answerOf(run(conclusion, [], { reason }), '')), String(conclusion));
+    }
+});
+
+test('"show" ends its first line with why a run was cancelled', async (t) => {
+    const cancelled = (number, more) => run('cancelled', [job('a', 'cancelled')], { number, ...more });
+    const { call } = await serve(t, { 'GET runs/220': cancelled(220, { reason: 'superseded by run 221' }), 'GET runs/219': cancelled(219) });
+    const first = async (number) => (await call('show', number)).out.split('\n')[0];
+
+    assert.match(await first('220'), / Run 220, ci on main@aaaaaaa: cancelled, superseded by run 221$/);
+    assert.match(await first('219'), / Run 219, ci on main@aaaaaaa: cancelled$/);
+});
+
+test('the pages that name the JSON fields name the reasons too', () => {
+    for (const page of ['agents.md', 'commands.md']) {
+        const text = readFileSync(new URL(`../docs/${page}`, import.meta.url), 'utf8');
+
+        for (const word of ['`reason`', 'superseded by run N', 'cancelled by user', 'stopped by a restart of Local Actions']) {
+            assert.ok(text.includes(word), `${page}: ${word}`);
+        }
+    }
+});
+
 test('a problem is told with its command, its cause and the end of its log', async () => {
     const one = run('failure', [job('tests', 'failure', { steps: [step('1', 'success'), step('2', 'failure')] }), job('lint', 'success')]);
     const lines = ['\u001b[31mgetaddrinfo EAI_AGAIN registry.npmjs.org\u001b[0m', 'npm error failed to fetch'].map((text) => ({ text }));

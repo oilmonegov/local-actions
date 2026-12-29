@@ -77,6 +77,57 @@ test('a newer commit takes the place of the run before it, and the same one is n
     assert.deepEqual(store.runs.map(({ title, status }) => [title, status]), [['Two', 'queued'], ['Two', 'queued'], ['One', 'completed'], ['One', 'completed']]);
 });
 
+test('a run that a newer commit replaces names the newer run of its own workflow', async (t) => {
+    const { runner, store, push } = await setUp(t);
+    push('feature/x', 'One');
+    await runner.look();
+    push('feature/x', 'Two');
+    await runner.look();
+
+    for (const older of store.runs.filter(({ title }) => title === 'One')) {
+        const newer = store.runs.find(({ title, file }) => title === 'Two' && file === older.file);
+        assert.deepEqual([older.conclusion, older.reason], ['cancelled', `superseded by run ${newer.number}`]);
+    }
+
+    assert.equal(store.runs.length, 4);
+});
+
+/** As if it were going: its program ends as soon as it is told to, or goes on when "ends" is false. */
+function going(runner, run, ends = false) {
+    Object.assign(run, { status: 'in_progress', startedAt: 1 });
+    runner.active.set(run.number, { run, program: { kill: () => ends && runner.active.delete(run.number) } });
+}
+
+test('a stopped run says who stopped it, and the first reason stays', async (t) => {
+    const { ask, runner, store, push } = await serve(t);
+    const restart = 'stopped by a restart of Local Actions';
+    const [queuedRun] = await runner.requestByHand({ branch: 'main', file: '.github/workflows/ci.yml' });
+    await ask('POST', `/api/runs/${queuedRun.number}/cancel`);
+    assert.equal(queuedRun.reason, 'cancelled by user');
+
+    push('feature/x', 'One');
+    const [run] = await runner.requestByHand({ branch: 'feature/x', file: '.github/workflows/ci.yml' });
+    going(runner, run);
+    await ask('POST', `/api/runs/${run.number}/cancel`);
+    push('feature/x', 'Two');
+    await runner.requestByHand({ branch: 'feature/x', file: '.github/workflows/ci.yml' });
+    await ask('POST', `/api/runs/${run.number}/cancel`);
+    runner.active.get(run.number).program.kill = () => runner.active.delete(run.number);
+    await runner.stop();
+    await runner.recover();
+    assert.deepEqual([run.conclusion, run.reason], ['cancelled', 'cancelled by user']);
+
+    const newest = store.runs[0];
+    going(runner, newest, true);
+    await runner.stop();
+    assert.equal(newest.reason, restart);
+
+    const [lost] = await runner.requestByHand({ branch: 'main', file: '.github/workflows/ci.yml' });
+    Object.assign(lost, { status: 'in_progress', startedAt: 1 });
+    await runner.recover();
+    assert.deepEqual([lost.conclusion, lost.reason], ['cancelled', restart]);
+});
+
 test('what was checked before the push only has to be reported after it', async (t) => {
     const told = [];
     const reporter = { send: async (run, expected) => told.push([run.number, expected.length]) };

@@ -98,6 +98,8 @@ Add `--json` to `check`, `run`, `wait`, `show`, `log`, `status`, `rerun` or `can
 
 Where runs are in the answer, each has `pullUrl` and `commitUrl`, its addresses on GitHub. `pullUrl` is missing without a pull request, and both are missing when the remote `origin` is not on GitHub. `log` and `cancel` answer without them. `show` without `--json` prints them too.
 
+A cancelled run also has `reason`: `superseded by run N`, `cancelled by user` or `stopped by a restart of Local Actions`. It is missing for other runs, and for runs cancelled before reasons were saved. `show` without `--json` puts it after the state, in its first line.
+
 To check before each push, put this in `.git/hooks/pre-push`, and make it executable:
 
 ```sh

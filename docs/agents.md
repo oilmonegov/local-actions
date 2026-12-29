@@ -61,6 +61,14 @@ Add `--json` to any of these for one JSON object on standard output. Everything 
 
 States are `queued`, `running`, `waiting`, `passed`, `failed`, `cancelled`, `skipped` and `unchecked` (it needs a machine that is not here). A problem has a `cause` and a `todo` when the log leaves no doubt, for example that there was no internet. Then the code is not to blame.
 
+A `cancelled` run has a `reason`:
+
+- `superseded by run N`: a newer commit of the same branch and workflow took its place. Look at run N.
+- `cancelled by user`: somebody stopped it, with the command or on the screen. Leave it, unless they ask.
+- `stopped by a restart of Local Actions`: it was going when Local Actions stopped or restarted. Run it again.
+
+`reason` is missing for every other run, and for one that was cancelled before reasons were saved.
+
 `pullUrl` and `commitUrl` are the addresses of the run on GitHub. `pullUrl` is missing for a run without a pull request. Both are missing when the remote `origin` is not on GitHub. A commit that you have not pushed has a `commitUrl` too, which GitHub does not find until you push.
 
 ## Rules
