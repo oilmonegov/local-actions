@@ -20,6 +20,8 @@ Put what your whole team should share in `.local-actions/config.json`. What you 
 
 With `"all"`, a branch counts when you push it from this computer. The default branch, and branches you name, count when `git pull` or `git fetch` brings them too.
 
+With your GitHub login (`up --github`, `up --report` or `"pulls"`), it also catches up on open pull requests, soon after it starts and every 5 minutes. With `"pulls"` it takes all of them, with a list of names those of the named branches, and with `"all"` those whose branch you pushed from this computer. With `false` it takes none. The commit has to be in this repository (`git fetch`). [What it skips](how-it-works.md#pushes-it-did-not-see).
+
 ## How much of the computer
 
 | Setting       | Default | Choose                                                  |

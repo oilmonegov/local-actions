@@ -639,3 +639,211 @@ test('a workflow is looked for in the pull request, and the answer says when mer
     assert.match((await choices('pull=12')).message, /up --github/);
     assert.match(await refused({ pull: 12, file: 'ci' }), /up --github/);
 });
+
+const LONG_AGO = '2000-01-01T00:00:00Z';
+const openPull = (sha, more = {}) => ({ number: 4, branch: 'feature/x', sha, base: 'main', isFork: false, draft: false, updated_at: LONG_AGO, ...more });
+const names = (runs) => runs.map(({ file }) => file.split('/').at(-1)).sort();
+
+/** A runner that was off: "start" gives a new one on the same store, which has not looked yet. */
+async function wasOff(t, { config } = {}) {
+    const all = await setUp(t, { config });
+    const pulls = [];
+    let asked = 0;
+    const github = { openPulls: async () => (asked++, pulls), web: '' };
+    const start = () => new Runner({ ...all.runner, config: all.runner.config, github });
+
+    return { ...all, pulls, github, start, asked: () => asked };
+}
+
+test('a push made while it was off is caught up on the first look, and then every 5 minutes', async (t) => {
+    const { app, store, push, pulls, start, asked } = await wasOff(t);
+    git(app, 'push', '--quiet', 'origin', 'main:release');
+    pulls.push(openPull(push('feature/x', 'Change'), { base: 'release' }));
+    pulls.push(openPull('f'.repeat(40), { number: 5, branch: 'feature/y' }));
+    const runner = start();
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    await runner.look();
+
+    assert.deepEqual(store.runs.map(({ pull, base }) => [pull, base]), [[4, 'release'], [4, 'release']]);
+    assert.deepEqual(names(store.runs), ['ci.yml', 'only-here.yml']);
+
+    // The second one arrives with "git fetch".
+    pulls[1] = openPull(push('feature/y', 'Later'), { number: 5, branch: 'feature/y' });
+    t.mock.timers.tick(299_999);
+    await runner.catchUp();
+    assert.deepEqual([asked(), store.runs.length], [1, 2]);
+    t.mock.timers.tick(1);
+    await runner.catchUp();
+    assert.deepEqual([asked(), store.runs.length], [2, 4]);
+});
+
+test('catching up leaves what the paths or the base already cover', async (t) => {
+    const { app, store, push, pulls, start } = await wasOff(t);
+    pulls.push(openPull(push('feature/x', 'Docs', { '.github/workflows/web.yml': one('{ pull_request: { paths: ["web/**"] } }') })));
+    git(app, 'switch', '--quiet', 'main');
+    git(app, 'merge', '--quiet', '--no-ff', '-m', 'Merged', 'feature/x');
+    git(app, 'push', '--quiet', 'origin', 'main');
+    await start().look();
+    assert.equal(store.runs.length, 0);
+
+    pulls[0] = openPull(push('feature/y', 'Code', { 'src/a': 'x' }), { branch: 'feature/y' });
+    await start().look();
+    assert.ok(!names(store.runs).includes('web.yml'));
+});
+
+test('a run at the commit counts, unless a restart or something unknown stopped it, and it is queued once', async (t) => {
+    const restart = 'stopped by a restart of Local Actions';
+    const cases = [['queued', null], ['in_progress', null], ['completed', 'success'], ['completed', 'failure'], ['completed', 'cancelled', 'cancelled by user'], ['completed', 'cancelled', restart, true], ['completed', 'cancelled', 'superseded by run 9', true], ['completed', 'cancelled', undefined, true], ['completed', 'success', undefined, true, true]];
+
+    for (const [status, conclusion, reason, isMissing, partial = false] of cases) {
+        const { runner, store, push, pulls, start } = await wasOff(t);
+        const sha = push('feature/x', 'Change');
+        const [run] = await runner.requestByHand({ branch: 'feature/x', file: ofCi });
+        Object.assign(run, { status, conclusion, reason, partial });
+        push('main', 'The base moves', { 'other.txt': 'x' });
+        pulls.push(openPull(sha));
+        const fresh = start();
+        await fresh.look();
+        const added = store.runs.filter(({ number }) => number !== run.number);
+
+        assert.deepEqual(names(added), isMissing ? ['ci.yml', 'only-here.yml'] : ['only-here.yml'], `${status} ${conclusion} ${reason}`);
+        added.forEach((one) => end(one, 'cancelled'));
+        fresh.caughtAt = 0;
+        await fresh.catchUp();
+        store.runs.splice(0);
+        fresh.caughtAt = 0;
+        await fresh.catchUp();
+        assert.equal(store.runs.length, isMissing ? 0 : 1, 'never twice');
+    }
+});
+
+test('it waits for "up" to say what starts by itself before it catches up', async (t) => {
+    const { runner, store, push, pulls, github } = await wasOff(t);
+    pulls.push(openPull(push('feature/x', 'Change')));
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const fresh = new Runner({ ...runner, config: runner.config, github, catchUpAfter: 30_000 });
+
+    await fresh.catchUp();
+    store.set('watch', false);
+    t.mock.timers.tick(30_000);
+    await fresh.catchUp();
+    assert.equal(store.runs.length, 0);
+});
+
+test('a run that the history dropped is not caught up again, also after a restart', async (t) => {
+    const { store, push, pulls, start } = await wasOff(t);
+    pulls.push(openPull(push('feature/x', 'Change')));
+    await start().look();
+    store.runs.forEach((run) => end(run, 'success'));
+    store.keep = 0;
+    store.add({ ...store.runs[0], number: store.nextNumber, headSha: 'f'.repeat(40), status: 'queued', conclusion: null });
+
+    assert.equal(store.runs.length, 1);
+    await start().look();
+    assert.equal(store.runs.length, 1);
+});
+
+test('drafts, forks and fresh pull requests are left for a later round', async (t) => {
+    const { store, push, pulls, start } = await wasOff(t);
+    const sha = push('feature/x', 'Change');
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const ago = (time) => new Date(Date.now() - time).toISOString();
+    const runner = start();
+    const round = async (more) => {
+        pulls.splice(0, 1, openPull(sha, more));
+        runner.caughtAt = 0;
+        await runner.catchUp();
+
+        return store.runs.length;
+    };
+
+    assert.equal(await round({ draft: true }), 0);
+    assert.equal(await round({ isFork: true }), 0);
+    assert.equal(await round({ updated_at: ago(299_000) }), 0);
+    assert.equal(await round({ updated_at: ago(301_000) }), 2);
+});
+
+test('what is caught up follows "Starts by itself"', async (t) => {
+    for (const [watch, expected, asks] of [['pulls', ['feature/x', 'theirs'], 2], [['pulls', 'main'], ['feature/x', 'theirs'], 2], [['theirs'], ['theirs'], 1], ['all', ['feature/x'], 1], [false, [], 0]]) {
+        const { app, store, push, pulls, start, asked } = await wasOff(t);
+        const mine = push('feature/x', 'Mine');
+        git(join(app, '..'), 'clone', '--quiet', 'origin.git', 'mate');
+        const mate = join(app, '..', 'mate');
+        git(mate, 'switch', '--quiet', '--create', 'theirs');
+        const other = commit(mate, 'Theirs');
+        git(mate, 'push', '--quiet', 'origin', 'theirs');
+        git(app, 'fetch', '--quiet');
+        pulls.push(openPull(mine), openPull(other, { number: 5, branch: 'theirs' }));
+        store.set('watch', watch);
+        assert.equal(store.runs.length, 0, 'the very first start');
+        await start().look();
+
+        assert.deepEqual([...new Set(store.runs.map(({ branch }) => branch))].sort(), expected, String(watch));
+        assert.equal(asked(), asks, String(watch));
+    }
+
+    const { store, runner } = await setUp(t);
+    await runner.catchUp();
+    assert.equal(store.runs.length, 0);
+});
+
+test('catching up beside a look or "--if-missing" makes one run per workflow', async (t) => {
+    const byHand = (runner) => runner.requestByHand({ branch: 'feature/x', ifMissing: true });
+    const catchUp = (runner) => runner.catchUp();
+    const look = (runner) => runner.look();
+
+    for (const [first, second] of [[catchUp, byHand], [byHand, catchUp], [catchUp, look], [look, catchUp]]) {
+        const { store, push, pulls, start } = await wasOff(t);
+        const runner = start();
+        runner.github = null;
+        await runner.look();
+        runner.github = { openPulls: async () => pulls, web: '' };
+        pulls.push(openPull(push('feature/x', 'Change', { '.github/workflows/bad.yml': 'jobs: [' })));
+        await Promise.all([first(runner), second(runner)]);
+
+        assert.deepEqual(names(store.runs), ['bad.yml', 'ci.yml', 'only-here.yml']);
+    }
+});
+
+test('catching up stops an older run of the branch, never one of a newer commit', async (t) => {
+    const { app, runner, store, push, pulls, start } = await wasOff(t);
+    push('feature/x', 'Older');
+    const [older] = await runner.requestByHand({ branch: 'feature/x', file: ofCi });
+    const sha = push('feature/x', 'Pushed');
+    commit(app, 'Not pushed yet');
+    const [newer] = await runner.requestByHand({ branch: 'feature/x', file: '.local-actions/workflows/only-here.yml' });
+    pulls.push(openPull(sha));
+    await start().look();
+
+    assert.equal(older.conclusion, 'cancelled');
+    assert.equal(newer.status, 'queued');
+    assert.equal(store.runs.length, 4);
+});
+
+test('when GitHub or one pull request goes wrong, the rest goes on and a later round tries again', async (t) => {
+    const { app, store, push, pulls, github, start } = await wasOff(t);
+    const logged = t.mock.method(console, 'error', () => {});
+    store.set('watch', ['pulls', 'main']);
+    const sha = push('feature/x', 'Change');
+    const runner = start();
+    const answer = github.openPulls;
+    github.openPulls = async () => {
+        throw new Error('away');
+    };
+    await runner.look();
+    git(app, 'switch', '--quiet', 'main');
+    push('main', 'While away');
+    await runner.look();
+    assert.ok(store.runs.some(({ branch }) => branch === 'main'));
+    assert.ok(logged.mock.calls.some(({ arguments: [text] }) => text === 'away'));
+
+    github.openPulls = answer;
+    const has = runner.has.bind(runner);
+    runner.has = (ref) => (ref === 'broken' ? Promise.reject(new Error('odd')) : has(ref));
+    pulls.push(openPull('broken', { number: 3 }), openPull(sha));
+    runner.caughtAt = 0;
+    await runner.look();
+
+    assert.ok(store.runs.some(({ pull }) => pull === 4));
+    assert.ok(logged.mock.calls.some(({ arguments: [text] }) => text === 'Pull request 3: odd'));
+});

@@ -56,6 +56,7 @@ runner = new Runner({
     github,
     reporter,
     secretsFile: '/secrets.env',
+    catchUpAfter: 30_000,
 });
 const app = createApp({ runner, store, governor, reporter, about });
 

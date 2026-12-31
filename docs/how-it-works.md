@@ -9,6 +9,16 @@ You push a commit. Then:
 5. **[act](https://github.com/nektos/act) runs the job** in a container of its own, and the screen shows it live.
 6. **It tells GitHub,** if you want that.
 
+## Pushes it did not see
+
+Half a minute after Local Actions starts, and every 5 minutes after that, it compares the open pull requests with its runs and queues what is missing. So a push made while it was off still gets its run.
+
+- **It needs your GitHub login,** from `up --github`, `up --report`, or `"pulls"` in [what starts by itself](settings.md#what-starts-by-itself).
+- **The commit has to be in this repository.** Local Actions never fetches. After `git fetch`, a later round finds it.
+- **It skips drafts, forks, and pull requests that changed in the last 5 minutes** on GitHub. They are looked at again each round.
+- **A run that you cancelled stays cancelled.** One that a restart stopped is queued again.
+- **It sees only open pull requests,** at most 100. A push to a branch without one is not caught up.
+
 One container for each repository holds the runner, the screen and act. Everything it knows is in a small SQLite database, in a Docker volume on this computer.
 
 ## What differs from GitHub

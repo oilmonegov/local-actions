@@ -136,3 +136,9 @@ test('what was never looked at is not a pass, and GitHub keeps what only GitHub 
     assert.equal(gateOf([unseen.file], [unseen]).state, 'failure');
     assert.equal(gateOf([run().file, own.file], [run(), own]).state, 'failure');
 });
+
+test('an open pull request says when it last changed', async () => {
+    const { github } = fake({ 'GET /pulls?state=open&per_page=100': [{ ...pull, updated_at: '2026-01-02T03:04:05Z' }] });
+
+    assert.equal((await github.openPulls())[0].updated_at, '2026-01-02T03:04:05Z');
+});
