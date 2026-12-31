@@ -86,6 +86,10 @@ For `up`:
 
 What you choose here is remembered for this repository, on this computer.
 
+## Which version
+
+`local-actions --version` (or `-v`) prints the version of the command on the first line. When Local Actions is on for this repository, a second line says which version runs there. It warns on standard error, and still exits with 0, when the two are not the same code. `local-actions up` then starts the runner from the install of the command. `--repo <path>` asks about another repository.
+
 ## In scripts
 
 Each ending has its own exit code:

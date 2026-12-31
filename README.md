@@ -94,6 +94,15 @@ npm install --global --allow-git=root github:oilmonegov/local-actions
 
 To update it later, run the same line again, and then `local-actions up` in your repository.
 
+To check that the command is on your PATH, and which install answers:
+
+```sh
+command -v local-actions
+local-actions --version
+```
+
+The first line says where the command is. The second says its version and, in a repository where Local Actions is on, the version that runs there. A runner that you started earlier with `npx` stays on that old copy until you run `local-actions up`.
+
 Local Actions adds nothing to your repository by itself. What it knows is kept in Docker.
 
 ## Every day

@@ -10,7 +10,7 @@ import { parseRemote } from '../lib/github.mjs';
 import { plainOf } from '../public/blocks.js';
 import { inLine, ordinal } from '../public/say.js';
 import { workflowNamed } from '../lib/workflow.mjs';
-import { down, findContainer, keepChoices, readChoices, remove, up, version } from '../lib/launch.mjs';
+import { down, findContainer, home, keepChoices, markOf, readChoices, remove, up, version } from '../lib/launch.mjs';
 
 const usage = `Local Actions ${version}: your GitHub Actions workflows, on this computer.
 
@@ -46,7 +46,8 @@ Usage: local-actions [command]     (inside a git repository, or with --repo)
   add [check]           Copy a ready-made check into this repository. Without a name: which there are
   add agents            Tell AI agents about it in AGENTS.md
   guide                 How AI agents use it
-  --help, --version     This text, or which version it is
+  --help                This text
+  --version             Which version this is, and which one runs for this repository. Warns when their code differs
   logs                  What the runner itself says
   down                  Stop it. Runs and downloads are kept
   remove                Stop it, and remove its runs and downloads (--yes to not be asked)
@@ -185,12 +186,12 @@ function address(from) {
     return `http://127.0.0.1:${found.port}`;
 }
 
-async function ask(url, path, body) {
+async function ask(url, path, body, patience = 60_000) {
     const response = await fetch(`${url}/api/${path}`, {
         method: body ? 'POST' : 'GET',
         headers: { 'X-Local-Actions': '1', 'Content-Type': 'application/json' },
         body: body && JSON.stringify(body),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(patience),
     });
     const data = await response.json();
 
@@ -199,6 +200,45 @@ async function ask(url, path, body) {
     }
 
     return data;
+}
+
+/** After the own version: the one of the runner for this repository. Whatever goes wrong here is no failure. */
+async function compareRunner() {
+    let found;
+
+    try {
+        // No runner to speak of: no repository, no Docker, or a container that is not ours.
+        found = findContainer(repository(), { timeout: 5_000, killSignal: 'SIGKILL' });
+    } catch {
+        return;
+    }
+
+    if (!found?.isRunning) {
+        return;
+    }
+
+    const running = await ask(`http://127.0.0.1:${found.port}`, 'machine', undefined, 5_000).catch(() => null);
+
+    if (!running?.version) {
+        say('The version that runs for this repository could not be read.');
+
+        return;
+    }
+
+    console.log(`Running for this repository: ${running.version}`);
+
+    const why =
+        running.version !== version
+            ? `The runner is version ${running.version}, and this command is version ${version}.`
+            : !running.mark
+              ? 'An older install started the runner, so its code cannot be compared with this one.'
+              : running.mark !== markOf(home)
+                ? 'The version number is the same, and the code is not.'
+                : null;
+
+    if (why) {
+        say(`Warning: ${why} To start the runner from this install, run "local-actions up".`);
+    }
 }
 
 async function start(print = (text) => console.log(text)) {
@@ -639,7 +679,12 @@ const commands = {
 
 try {
     if (options.version) {
+        if (options.repo !== undefined) {
+            enter(options.repo);
+        }
+
         console.log(version);
+        await compareRunner();
     } else if (options.help || command === 'help') {
         console.log(usage);
     } else if (!commands[command]) {
