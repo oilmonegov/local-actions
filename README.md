@@ -98,7 +98,7 @@ Local Actions adds nothing to your repository by itself. What it knows is kept i
 
 ## Every day
 
-Most of the time you do nothing special. You push a branch, and Local Actions checks it in the background. Workflows for pull requests check your branch **merged into the branch it goes to**, as they do on GitHub, so you also find out when your work and that of somebody else do not fit together.
+Most of the time you do nothing special. You push a branch, and Local Actions checks it in the background. With your GitHub login (`up --github` or `up --report`), it also [catches up](docs/how-it-works.md#pushes-it-did-not-see) on open pull requests that got a push while it was off. Workflows for pull requests check your branch **merged into the branch it goes to**, as they do on GitHub, so you also find out when your work and that of somebody else do not fit together.
 
 ### Check before you push
 
