@@ -717,6 +717,32 @@ test('a run at the commit counts, unless a restart or something unknown stopped 
     }
 });
 
+test('it waits for "up" to say what starts by itself before it catches up', async (t) => {
+    const { runner, store, push, pulls, github } = await wasOff(t);
+    pulls.push(openPull(push('feature/x', 'Change')));
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const fresh = new Runner({ ...runner, config: runner.config, github, catchUpAfter: 30_000 });
+
+    await fresh.catchUp();
+    store.set('watch', false);
+    t.mock.timers.tick(30_000);
+    await fresh.catchUp();
+    assert.equal(store.runs.length, 0);
+});
+
+test('a run that the history dropped is not caught up again, also after a restart', async (t) => {
+    const { store, push, pulls, start } = await wasOff(t);
+    pulls.push(openPull(push('feature/x', 'Change')));
+    await start().look();
+    store.runs.forEach((run) => end(run, 'success'));
+    store.keep = 0;
+    store.add({ ...store.runs[0], number: store.nextNumber, headSha: 'f'.repeat(40), status: 'queued', conclusion: null });
+
+    assert.equal(store.runs.length, 1);
+    await start().look();
+    assert.equal(store.runs.length, 1);
+});
+
 test('drafts, forks and fresh pull requests are left for a later round', async (t) => {
     const { store, push, pulls, start } = await wasOff(t);
     const sha = push('feature/x', 'Change');

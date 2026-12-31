@@ -11,7 +11,7 @@ You push a commit. Then:
 
 ## Pushes it did not see
 
-When Local Actions starts, and every 5 minutes after that, it compares the open pull requests with its runs and queues what is missing. So a push made while it was off still gets its run.
+Half a minute after Local Actions starts, and every 5 minutes after that, it compares the open pull requests with its runs and queues what is missing. So a push made while it was off still gets its run.
 
 - **It needs your GitHub login,** from `up --github`, `up --report`, or `"pulls"` in [what starts by itself](settings.md#what-starts-by-itself).
 - **The commit has to be in this repository.** Local Actions never fetches. After `git fetch`, a later round finds it.

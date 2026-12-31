@@ -18,7 +18,7 @@
 - **Does it watch this branch?** See **Starts by itself** on the screen.
 - **Does a workflow start for this?** One with only a schedule or a tag starts nothing. Choose it by name: `local-actions run --workflow nightly`.
 - **Is it in the default branch already?** Then there is nothing left to check.
-- **Was it off when you pushed?** It catches up when it starts, and every 5 minutes, but only on open pull requests. It needs `up --github`, `up --report` or `"pulls"`, and the commit has to be in this repository (`git fetch`). Drafts, forks, and pull requests that changed in the last 5 minutes are skipped. A run that you cancelled is not queued again.
+- **Was it off when you pushed?** It catches up soon after it starts, and every 5 minutes, but only on open pull requests. It needs `up --github`, `up --report` or `"pulls"`, and the commit has to be in this repository (`git fetch`). Drafts, forks, and pull requests that changed in the last 5 minutes are skipped. A run that you cancelled is not queued again.
 
 ## A job waits
 
