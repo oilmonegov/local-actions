@@ -4,7 +4,7 @@ import { h } from './dom.js';
 import { band, fieldOf } from './band.js';
 import { graph, triggerOf } from './graph.js';
 import { icon, stateOf, words } from './icons.js';
-import { detail, list, plural, verdict } from './say.js';
+import { detail, inLine, list, ordinal, plural, verdict, whyQueued } from './say.js';
 import { ago, spent } from './time.js';
 import { EXAMPLE_LASTS, exampleAt } from './states.js';
 import { print, tracks } from './tracks.js';
@@ -91,7 +91,7 @@ function idle(last, width, { onRerun }) {
     );
 }
 
-function queue(runs, machine, { onFirst, onCancel, onPause }) {
+function queue(runs, all, machine, { onFirst, onCancel, onPause }) {
     const isPaused = machine?.paused;
 
     return h(
@@ -121,6 +121,7 @@ function queue(runs, machine, { onFirst, onCancel, onPause }) {
                               { class: 'text' },
                               h('a', { href: link(run) }, run.title),
                               h('small', {}, dotted([run.workflow, run.pull ? ['pull request ', out(run.pullUrl, run.pull)] : null, commit(run), run.branch])),
+                              h('small', { class: 'turn' }, `${ordinal(index + 1)} · ${whyQueued(run, all, machine)}`),
                           ),
                           index > 0 &&
                               h(
@@ -179,9 +180,7 @@ const filters = { all: 'All', failure: 'Failed', success: 'Passed' };
 
 export function runsPage({ runs, machine, samples, lastLines, filter, search, width, beside, actions }) {
     const active = runs.filter(({ status }) => status === 'in_progress');
-    const waiting = runs
-        .filter(({ status }) => status === 'queued')
-        .sort((one, other) => one.place - other.place || one.number - other.number);
+    const waiting = inLine(runs);
     const past = runs.filter(({ status }) => status === 'completed');
     const wanted = search.toLowerCase();
     const shown = past.filter(
@@ -203,7 +202,7 @@ export function runsPage({ runs, machine, samples, lastLines, filter, search, wi
             'div',
             { class: 'page board', 'data-key': 'board' },
             nearest ? times(nearest, lastLines.get(nearest.number), width - beside < 640) : null,
-            h('div', { class: 'beside', 'data-key': 'beside' }, computer(machine, samples, running, actions), queue(waiting, machine, actions)),
+            h('div', { class: 'beside', 'data-key': 'beside' }, queue(waiting, runs, machine, actions), computer(machine, samples, running, actions)),
             h(
             'section',
             { class: 'history' },

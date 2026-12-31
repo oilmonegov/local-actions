@@ -6,7 +6,7 @@ import { plainOf } from './blocks.js';
 import { createToaster } from './ui/ui.js';
 import { jobPage, runPage } from './run.js';
 import { runsPage } from './runs.js';
-import { verdict } from './say.js';
+import { inLine, verdict } from './say.js';
 import { EXAMPLE_LASTS, exampleAt, statesPage } from './states.js';
 
 const main = document.querySelector('#main');
@@ -14,6 +14,7 @@ const top = document.querySelector('.top');
 /** The last answers about the computer, for the lines that show how it went. */
 const samples = [];
 const said = document.querySelector('#said');
+const queued = document.querySelector('#queued');
 const dockBar = document.querySelector('#dock');
 const root = document.documentElement;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -213,6 +214,9 @@ function draw() {
     drawDock();
     dockByPage();
     followRunningStep();
+    const waiting = inLine([...runs.values()]).length;
+    queued.textContent = `${waiting} queued`;
+    queued.hidden = !waiting;
     const { page, number } = route();
     const run = runs.get(number);
     const active = [...runs.values()].filter(({ status }) => status === 'in_progress').length;

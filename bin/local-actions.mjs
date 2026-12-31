@@ -8,6 +8,7 @@ import { addCheck, listChecks } from '../lib/checks.mjs';
 import { findRepository, isConfigured, isJobs, readConfig } from '../lib/config.mjs';
 import { parseRemote } from '../lib/github.mjs';
 import { plainOf } from '../public/blocks.js';
+import { inLine, ordinal } from '../public/say.js';
 import { workflowNamed } from '../lib/workflow.mjs';
 import { down, findContainer, keepChoices, readChoices, remove, up, version } from '../lib/launch.mjs';
 
@@ -467,7 +468,8 @@ const commands = {
     check: () => run(true),
     async status() {
         const url = address(repository());
-        const runs = (await ask(url, 'runs')).slice(0, 15);
+        const all = await ask(url, 'runs');
+        const runs = all.slice(0, 15);
 
         if (options.json) {
             tell({ runs: runs.map((one) => answerOf(one, url)) });
@@ -475,9 +477,11 @@ const commands = {
             return;
         }
 
+        const line = inLine(all).map(({ number }) => number);
+
         for (const one of runs) {
             console.log(
-                `${marks[stateOf(one)]} ${String(one.number).padStart(4)}  ${one.workflow}  ${one.branch}@${one.headSha.slice(0, 7)}`,
+                `${marks[stateOf(one)]} ${String(one.number).padStart(4)}  ${one.workflow}  ${one.branch}@${one.headSha.slice(0, 7)}${one.status === 'queued' ? `  queued (${ordinal(line.indexOf(one.number) + 1)})` : ''}`,
             );
         }
     },
