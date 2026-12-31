@@ -10,7 +10,7 @@ import { Store } from './lib/store.mjs';
 
 /* Runs inside the container that "local-actions up" starts. */
 
-const { config, instance, version, report, address } = JSON.parse(process.env.LOCAL_ACTIONS);
+const { config, instance, version, mark, report, address } = JSON.parse(process.env.LOCAL_ACTIONS);
 const token = process.env.LOCAL_ACTIONS_TOKEN;
 // Nothing that we start may find it.
 delete process.env.LOCAL_ACTIONS_TOKEN;
@@ -21,6 +21,7 @@ const store = new Store(data, config.keep);
 const info = await dockerInfo();
 const about = {
     version,
+    mark,
     repo: instance.repo,
     act: process.env.ACT_VERSION,
     image: config.image,

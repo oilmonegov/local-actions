@@ -11,6 +11,16 @@
 | `secrets.env` is in git              | `git rm --cached .local-actions/secrets.env`, and add it to `.gitignore`. Change those secrets, because they stay in the history |
 | This needs your login                | `gh auth login`                                                                |
 
+## "command not found" for local-actions
+
+The command is not installed, or the folder where npm puts commands is not on your PATH. Install it as the [README](../README.md#4-install-it-if-you-want-to-keep-it) says. `npx` alone does not put it on PATH. If it is still not found, `npm prefix --global` names a folder, and its `bin` folder has to be on your PATH.
+
+## `--version` warns about the runner
+
+`local-actions --version` compares itself with what runs for this repository. It warns when the version numbers differ, when the number is the same and the code is not, or when an older install started the runner. Run `local-actions up` to start the runner from the install that answers your command. While a run is going, wait for it first.
+
+If it says that the running version could not be read, look at `local-actions logs`.
+
 ## Nothing happens after a push
 
 - **Is it on?** `local-actions status` says so.

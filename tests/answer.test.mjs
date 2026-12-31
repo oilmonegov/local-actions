@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { home, markOf, version } from '../lib/launch.mjs';
 import { addNote, answerOf, exitOf, exits, guide, problemsOf, problemsText, shorten } from '../lib/answer.mjs';
 import { commit, git, temporary, write } from './helpers.mjs';
 
@@ -155,6 +156,10 @@ async function serve(t, answers) {
         const path = request.url.replace('/api/', '');
         asked.push([request.method, path, chunks.length ? JSON.parse(Buffer.concat(chunks)) : null]);
         const answer = answers[`${request.method} ${path.split('?')[0]}`];
+        if (answer === 'silent') {
+            return;
+        }
+
         response.writeHead(answer && !answer.refused ? 200 : 422, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer ?? { message: `No ${path}` }));
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -165,9 +170,9 @@ async function serve(t, answers) {
     commit(app, 'First');
     write(folder, { 'bin/docker': DOCKER(server.address().port) });
     chmodSync(join(folder, 'bin/docker'), 0o755);
-    const callFrom = (cwd) => (...args) =>
+    const callFrom = (cwd, path = `${join(folder, 'bin')}${delimiter}${process.env.PATH}`) => (...args) =>
         new Promise((resolve) => {
-            const child = spawn(process.execPath, [bin, ...args], { cwd, env: { ...process.env, PATH: `${join(folder, 'bin')}${delimiter}${process.env.PATH}` } });
+            const child = spawn(process.execPath, [bin, ...args], { cwd, env: { ...process.env, PATH: path } });
             let [out, err] = ['', ''];
             child.stdout.on('data', (text) => (out += text));
             child.stderr.on('data', (text) => (err += text));
@@ -363,4 +368,66 @@ test('"--pull" looks for the workflow in the pull request, and passes on why it 
     const missing = await call('run', '--pull', '12', '--workflow', 'ci', '--json');
     assert.deepEqual([missing.code, JSON.parse(missing.out).error], [4, why]);
     assert.deepEqual(asked.at(-1), ['POST', 'runs', { pull: 12, file: 'ci' }]);
+});
+
+const own = `${version}\n`;
+const second = (running) => `${own}Running for this repository: ${running}\n`;
+
+test('"--version" names what runs for this repository, and warns when that is other code', async (t) => {
+    const answers = { 'GET machine': { version, mark: markOf(home) } };
+    const { call, callFrom, app, folder } = await serve(t, answers);
+
+    for (const flag of ['--version', '-v']) {
+        assert.deepEqual(await call(flag), { code: 0, out: second(version), err: '' });
+    }
+
+    write(folder, { 'plain/a.txt': 'a' });
+    const outside = callFrom(join(folder, 'plain'));
+    assert.deepEqual(await outside('--version', '--repo', app), { code: 0, out: second(version), err: '' });
+    const wrong = await outside('--version', '--repo', 'nowhere');
+    assert.deepEqual([wrong.code, wrong.out], [4, '']);
+
+    for (const [running, why] of [
+        [{ version: '9.9.9', mark: markOf(home) }, new RegExp(`version 9\\.9\\.9, and this command is version ${version.replaceAll('.', '\\.')}`)],
+        [{ version, mark: 'other' }, /number is the same, and the code is not/],
+        [{ version }, /older install/],
+    ]) {
+        answers['GET machine'] = running;
+        const told = await call('--version');
+        assert.deepEqual([told.code, told.out], [0, second(running.version)]);
+        assert.match(told.err, why);
+        assert.match(told.err, /run "local-actions up"/);
+    }
+});
+
+test('"--version" never fails or hangs because of the runner', async (t) => {
+    const answers = {};
+    const { call, callFrom, asked, app, folder } = await serve(t, answers);
+    const plain = { code: 0, out: own, err: '' };
+
+    for (const answer of [undefined, 'silent']) {
+        answers['GET machine'] = answer;
+        const told = await call('--version');
+        assert.deepEqual([told.code, told.out], [0, own]);
+        assert.match(told.err, /could not be read/);
+    }
+
+    asked.length = 0;
+    write(folder, { 'plain/a.txt': 'a' });
+    assert.deepEqual(await callFrom(join(folder, 'plain'))('--version'), plain);
+
+    // Only git is on this PATH, so there is no Docker.
+    mkdirSync(join(folder, 'bare'));
+    symlinkSync(execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(), join(folder, 'bare/git'));
+    assert.deepEqual(await callFrom(app, join(folder, 'bare'))('--version'), plain);
+
+    for (const docker of [
+        '#!/bin/sh\nexit 1\n',
+        `#!/bin/sh\necho '[{"State":{"Running":true},"HostConfig":{},"NetworkSettings":{},"Config":{"Labels":{}}}]'\n`,
+    ]) {
+        write(folder, { 'bin/docker': docker });
+        assert.deepEqual(await call('--version'), plain);
+    }
+
+    assert.deepEqual(asked, []);
 });

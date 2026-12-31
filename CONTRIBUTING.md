@@ -18,6 +18,14 @@ To try your version for real, call it by its path inside another repository:
 node ../local-actions/bin/local-actions.mjs check
 ```
 
+Or put your checkout on PATH, so that `local-actions` is your version everywhere. Run this in the checkout:
+
+```sh
+npm link
+```
+
+To undo it, run `npm uninstall --global local-actions`. If you had it installed from GitHub before, [install it again](README.md#4-install-it-if-you-want-to-keep-it). A runner that is on already keeps its old code until `local-actions up`.
+
 ## What a change needs
 
 - A branch and a pull request. `main` changes no other way.
