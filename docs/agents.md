@@ -23,6 +23,8 @@ Keep `--timeout`, in seconds, below the time that your own tool gives a command.
 
 ## Commands
 
+Not inside the repository? Add `--repo <path>` to any command that works on it. Follow-up commands, such as `local-actions wait <run>` and `local-actions log <run>`, need the same `--repo`, also where the output suggests them without it.
+
 | To                                    | Run                                                         |
 | ------------------------------------- | ----------------------------------------------------------- |
 | Check one workflow, or one job        | `local-actions check --workflow ci.yml --job tests`         |

@@ -2,6 +2,8 @@
 
 Run them inside a git repository. Each repository has its own runner, queue and history.
 
+From anywhere else, add `--repo <path>`. It works with every command that works on a repository, and also wins when you are inside another one. The path is a folder on this computer: the repository, a folder in it, or a worktree of it, absolute or from where you are. Without a branch, it is the one checked out there. The commands that the output suggests, such as `wait` and `log`, need the same `--repo` when you run them from elsewhere.
+
 ## Check your work
 
 | Command                         | What it does                                                                  |
@@ -23,6 +25,8 @@ Without a branch, it is the one you are on. For `check` and `run`:
 | `--if-missing`      | For `run` only: queues only the workflows with no run yet at this commit |
 
 When you ask again for a commit that is still being checked, you get the run that goes on, not a second one.
+
+The workflow file comes from the branch or pull request that is checked, not from the folder or branch you are on. When that branch does not have the workflow of `--workflow` but its base does (the base of the pull request, otherwise the default branch), nothing is queued and the answer says so: `"feature/x" has no .local-actions/workflows/local-claude-review.yml. Merge "main" into it.` Merge the base into the branch, commit and check again. For a pull request, push too, then run `git fetch` where the runner looks.
 
 ### Run only what is missing
 

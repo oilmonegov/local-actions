@@ -6,7 +6,7 @@ import { createApp, isBranch } from '../lib/app.mjs';
 import { defaults } from '../lib/config.mjs';
 import { Runner } from '../lib/runner.mjs';
 import { Store } from '../lib/store.mjs';
-import { commit, git, temporary } from './helpers.mjs';
+import { commit, git, temporary, write } from './helpers.mjs';
 
 const ci = `name: ci
 on: { push: { branches: [main] }, pull_request: {} }
@@ -578,4 +578,64 @@ test('the server takes "ifMissing" from the command, and only as true or false',
     }
 
     assert.equal(store.runs.length, 1);
+});
+
+const named = (name) => `name: ${name}\non: pull_request\njobs: { z: { runs-on: ubuntu-latest, steps: [{ run: echo }] } }`;
+const review = '.local-actions/workflows/local-claude-review.yml';
+
+test('a workflow is looked for in the pull request, and the answer says when merging its base brings it', async (t) => {
+    let pull;
+    const github = { pull: async () => pull, openPulls: async () => [], web: '' };
+    const { app, runner, store, push, ask } = await serve(t);
+    runner.github = github;
+    const sha = push('feature/x', 'Change', { '.github/workflows/mine.yml': named('mine') });
+    git(app, 'switch', '--quiet', 'main');
+    push('main', 'Review', { [review]: named('Claude review') });
+    git(app, 'switch', '--quiet', '--create', 'release');
+    push('release', 'For the release', { '.github/workflows/release.yml': named('release') });
+    git(app, 'switch', '--quiet', '--create', 'newest', 'main');
+    // The newest commit of all, so that it would be the one looked at without a branch.
+    process.env.GIT_COMMITTER_DATE = '2090-01-01T00:00:00Z';
+    commit(app, 'Newest', { '.github/workflows/third.yml': named('third') });
+    delete process.env.GIT_COMMITTER_DATE;
+    pull = { number: 12, branch: 'feature/x', sha, base: 'main', isFork: false };
+    const post = (body) => ask('POST', '/api/runs', { body });
+    const choices = async (query) => JSON.parse((await ask('GET', `/api/choices?${query}`)).text);
+    const refused = async (body) => {
+        const answer = await post(body);
+        assert.equal(answer.status, 422);
+
+        return JSON.parse(answer.text).message;
+    };
+    const files = async (query) => (await choices(query)).workflows.map(({ file }) => file.split('/').at(-1));
+
+    assert.ok((await files('branch=')).includes('third.yml'));
+    assert.deepEqual(await files('pull=12'), ['ci.yml', 'mine.yml', 'nightly.yml', 'only-here.yml']);
+
+    const merge = `"feature/x" has no ${review}. Merge "main" into it.`;
+
+    for (const file of ['local-claude-review.yml', 'local-claude-review', 'Claude review', review]) {
+        assert.equal(await refused({ pull: 12, file }), merge);
+        assert.equal(await refused({ branch: 'feature/x', file }), merge);
+    }
+
+    assert.match(await refused({ pull: 12, file: 'third' }), /no such workflow.*It has: .*mine\.yml/);
+    assert.match(await refused({ pull: 12, file: 'release' }), /no such workflow/);
+    assert.match(await refused({ branch: 'main', file: 'mine' }), /^There is no such workflow: "main" has no mine\. It has: /);
+    pull.base = 'release';
+    assert.equal(await refused({ pull: 12, file: 'release' }), '"feature/x" has no .github/workflows/release.yml. Merge "release" into it.');
+    assert.equal(await refused({ branch: 'nope', file: 'ci' }), 'There is no branch "nope" here.');
+    assert.equal(store.runs.length, 0);
+    assert.equal((await post({ pull: 12, file: 'mine' })).status, 201);
+    assert.deepEqual(queued(runner), [['mine.yml', 'pull_request', 'feature/x']]);
+
+    for (const [change, why] of [[{ sha: 'f'.repeat(40) }, /not here yet/], [{ isFork: true }, /fork/]]) {
+        pull = { number: 12, branch: 'feature/x', sha, base: 'main', isFork: false, ...change };
+        assert.match(await refused({ pull: 12, file: 'ci' }), why);
+        assert.match((await choices('pull=12')).message, why);
+    }
+
+    runner.github = null;
+    assert.match((await choices('pull=12')).message, /up --github/);
+    assert.match(await refused({ pull: 12, file: 'ci' }), /up --github/);
 });

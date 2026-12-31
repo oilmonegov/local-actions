@@ -155,7 +155,7 @@ async function serve(t, answers) {
         const path = request.url.replace('/api/', '');
         asked.push([request.method, path, chunks.length ? JSON.parse(Buffer.concat(chunks)) : null]);
         const answer = answers[`${request.method} ${path.split('?')[0]}`];
-        response.writeHead(answer ? 200 : 422, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer ?? { message: `No ${path}` }));
+        response.writeHead(answer && !answer.refused ? 200 : 422, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer ?? { message: `No ${path}` }));
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     t.after(() => server.close());
@@ -165,16 +165,16 @@ async function serve(t, answers) {
     commit(app, 'First');
     write(folder, { 'bin/docker': DOCKER(server.address().port) });
     chmodSync(join(folder, 'bin/docker'), 0o755);
-    const call = (...args) =>
+    const callFrom = (cwd) => (...args) =>
         new Promise((resolve) => {
-            const child = spawn(process.execPath, [bin, ...args], { cwd: app, env: { ...process.env, PATH: `${join(folder, 'bin')}${delimiter}${process.env.PATH}` } });
+            const child = spawn(process.execPath, [bin, ...args], { cwd, env: { ...process.env, PATH: `${join(folder, 'bin')}${delimiter}${process.env.PATH}` } });
             let [out, err] = ['', ''];
             child.stdout.on('data', (text) => (out += text));
             child.stderr.on('data', (text) => (err += text));
             child.on('close', (code) => resolve({ code, out, err }));
         });
 
-    return { call, asked, app };
+    return { call: callFrom(app), callFrom, asked, app, folder };
 }
 
 const DOCKER = (port) => `#!/usr/bin/env node
@@ -280,4 +280,68 @@ test('"--if-missing" says when nothing was queued, and names only what is new', 
     }
 
     assert.deepEqual(asked, []);
+});
+
+test('"--repo" does the same from anywhere as the command does inside that folder', async (t) => {
+    const passed = run('success', [job('a', 'success')]);
+    const { callFrom, asked, app, folder } = await serve(t, { 'POST runs': [run(null, [])], 'GET runs': [passed], 'GET runs/7': passed });
+    const worktree = join(folder, 'tree');
+    git(app, 'worktree', 'add', '--quiet', '-b', 'feature/tree', worktree);
+    write(worktree, { 'new.txt': 'not committed', 'deep/more.txt': 'not committed' });
+    const other = join(folder, 'other');
+    write(folder, { 'other/a.txt': 'a', 'plain/a.txt': 'a' });
+    git(other, 'init', '--quiet', '--initial-branch=elsewhere');
+    commit(other, 'Other');
+    write(other, { 'x.txt': 'x', 'y.txt': 'y', 'z.txt': 'z' });
+    const outside = callFrom(join(folder, 'plain'));
+
+    for (const [from, path, branch, left] of [
+        [outside, app, 'main', 0],
+        [outside, '../tree', 'feature/tree', 2],
+        [outside, join(worktree, 'deep'), 'feature/tree', 2],
+        [callFrom(other), app, 'main', 0],
+    ]) {
+        asked.length = 0;
+        const checked = await from('check', '--repo', path, '--json');
+        assert.equal(checked.code, 0, checked.err);
+        assert.equal(JSON.parse(checked.out).uncommitted, left);
+        assert.deepEqual(asked[0], ['POST', 'runs', { branch }]);
+        assert.equal((await from('run', '--repo', path)).code, 0);
+        assert.equal((await from('status', '--repo', path)).code, 0);
+    }
+
+    asked.length = 0;
+
+    for (const path of ['', 'nowhere', join(folder, 'plain'), join(app, 'a.txt')]) {
+        const refused = await callFrom(other)('run', '--repo', path, '--json');
+        assert.equal(refused.code, 4, refused.err);
+        assert.ok(JSON.parse(refused.out).error.includes(`"${path}"`), refused.out);
+    }
+
+    assert.deepEqual(asked, []);
+    assert.match((await outside('status')).err, /^This is not a git repository\. Go into one first\.$/m);
+});
+
+test('"--pull" looks for the workflow in the pull request, and passes on why it is not there', async (t) => {
+    const why = '"feature/x" has no .github/workflows/ci.yml. Merge "main" into it.';
+    const answers = {
+        'GET choices': { workflows: [{ file: '.github/workflows/new.yml', name: 'new', jobs: [{ id: 'tests', name: 'Tests' }] }] },
+        'POST runs': [run(null, [])],
+    };
+    const { call, asked } = await serve(t, answers);
+
+    for (const args of [['--workflow', 'new'], ['--job', 'tests']]) {
+        asked.length = 0;
+        const queued = await call('run', '--pull', '12', ...args);
+        assert.equal(queued.code, 0, queued.err);
+        assert.deepEqual(asked.map(([, path, body]) => [path, body]), [
+            ['choices?pull=12', null],
+            ['runs', { pull: 12, file: '.github/workflows/new.yml', ...(args[0] === '--job' && { jobs: ['tests'] }) }],
+        ]);
+    }
+
+    answers['POST runs'] = { refused: true, message: why };
+    const missing = await call('run', '--pull', '12', '--workflow', 'ci', '--json');
+    assert.deepEqual([missing.code, JSON.parse(missing.out).error], [4, why]);
+    assert.deepEqual(asked.at(-1), ['POST', 'runs', { pull: 12, file: 'ci' }]);
 });

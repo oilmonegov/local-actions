@@ -8,11 +8,12 @@ import { addCheck, listChecks } from '../lib/checks.mjs';
 import { findRepository, isConfigured, isJobs, readConfig } from '../lib/config.mjs';
 import { parseRemote } from '../lib/github.mjs';
 import { plainOf } from '../public/blocks.js';
+import { workflowNamed } from '../lib/workflow.mjs';
 import { down, findContainer, keepChoices, readChoices, remove, up, version } from '../lib/launch.mjs';
 
 const usage = `Local Actions ${version}: your GitHub Actions workflows, on this computer.
 
-Usage: local-actions [command]     (inside a git repository)
+Usage: local-actions [command]     (inside a git repository, or with --repo)
 
   up                    Start it, and show where the screen is. This is also what no command does.
       --watch <what>      What starts by itself: all, pulls, none, or branches (main,feature/x). Add pulls to a list for both (pulls,main)
@@ -48,6 +49,8 @@ Usage: local-actions [command]     (inside a git repository)
   logs                  What the runner itself says
   down                  Stop it. Runs and downloads are kept
   remove                Stop it, and remove its runs and downloads (--yes to not be asked)
+  --repo <path>         For every command: the repository in that folder, instead of the one you are in.
+                        Follow-up commands, such as wait and log, need the same --repo from elsewhere
 
 Answers: 0 passed, 1 failed, 2 wrong command, 3 still running, 4 nothing could be checked
 `;
@@ -61,6 +64,7 @@ const { values: options, positionals } = (() => {
             allowNegative: true,
             options: {
                 'if-missing': { type: 'boolean' },
+                repo: { type: 'string' },
                 watch: { type: 'string' },
                 jobs: { type: 'string' },
                 github: { type: 'boolean' },
@@ -153,6 +157,22 @@ async function askWatch() {
 }
 
 const repository = () => findRepository();
+
+/** As if the command was started there, so that all that follows is about that repository. */
+function enter(path) {
+    // Git sets these for its hooks, and they would win over the folder.
+    for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE']) {
+        delete process.env[name];
+    }
+
+    try {
+        // An empty path would mean the current folder.
+        findRepository(path || '\0');
+        process.chdir(path);
+    } catch {
+        throw new Error(`--repo "${path}" is not a folder in a git repository.`);
+    }
+}
 
 function address(from) {
     const found = findContainer(from);
@@ -296,7 +316,7 @@ async function run(isWaiting) {
         say(`Not checked: ${left} changed ${left === 1 ? 'file that is' : 'files that are'} not committed.`);
     }
 
-    const file = options.workflow || options.job ? await findWorkflow(url, options.workflow) : null;
+    const file = options.workflow || options.job ? await findWorkflow(url, options.workflow, pull ? { pull } : { branch }) : null;
     const runs = await ask(url, 'runs', { ...(pull ? { pull } : { branch }), ...(file ? { file } : {}), ...(options.job ? { jobs: options.job } : {}), ...(options['if-missing'] ? { ifMissing: true } : {}) });
 
     if (!runs.length) {
@@ -380,8 +400,8 @@ async function chosen(url) {
     return ask(url, `runs/${last.number}`);
 }
 
-async function findWorkflow(url, name) {
-    const { workflows } = await ask(url, `choices?branch=${encodeURIComponent(options.pull ? '' : (argument ?? branchHere()))}`);
+async function findWorkflow(url, name, of) {
+    const { workflows } = await ask(url, `choices?${new URLSearchParams(of)}`);
 
     if (!name) {
         // A job says by itself which workflow it is in, when only one has it.
@@ -394,15 +414,8 @@ async function findWorkflow(url, name) {
         return having[0].file;
     }
 
-    const found = workflows.find(
-        ({ file, name: own }) => [file, own, file.split('/').at(-1), file.split('/').at(-1).replace(/\.ya?ml$/, '')].includes(name),
-    );
-
-    if (!found) {
-        throw new Error(`There is no workflow "${name}". There are: ${workflows.map(({ file }) => file).join(', ') || 'none'}.`);
-    }
-
-    return found.file;
+    // When it is not there, the runner says why, and what to do.
+    return workflowNamed(workflows, name)?.file ?? name;
 }
 
 async function follow(url, number, until) {
@@ -637,6 +650,10 @@ try {
                   : '--if-missing does not go with --wait: a run that is there already may have failed, and nothing new would be waited for.';
         throw Object.assign(new Error(why), { exit: exits.usage });
     } else {
+        if (options.repo !== undefined) {
+            enter(options.repo);
+        }
+
         await commands[command]();
     }
 } catch (error) {
