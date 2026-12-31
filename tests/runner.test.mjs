@@ -7,6 +7,7 @@ import { createApp, isBranch } from '../lib/app.mjs';
 import { defaults } from '../lib/config.mjs';
 import { Runner } from '../lib/runner.mjs';
 import { Store } from '../lib/store.mjs';
+import { whyQueued } from '../public/say.js';
 import { commit, git, temporary, write } from './helpers.mjs';
 
 const ci = `name: ci
@@ -305,6 +306,23 @@ test('a run waits for one of its workflow and branch, also a cancelled one, and 
     assert.deepEqual([first, second, other].map(({ status }) => status), ['in_progress', 'queued', 'in_progress']);
     end(first);
     assert.equal(second.status, 'in_progress');
+});
+
+test('a local Docker action keeps runs of one workflow apart, for they would share its image', async (t) => {
+    const { app, runner, push } = await setUp(t);
+    standIn(runner);
+    const ask = async (branch) => {
+        git(app, 'switch', '--quiet', 'main');
+        const sha = push(branch, 'Action', { '.github/actions/x/action.yml': `runs: { using: 'docker', image: Dockerfile }\n`, note: branch });
+        return runner.request({ branch, sha, event: 'push', workflow: (await runner.workflowsAt(sha)).find(({ file }) => file.endsWith('ci.yml')) });
+    };
+
+    const first = await ask('one');
+    const second = await ask('two');
+
+    assert.equal(first.builds, true);
+    assert.equal(second.status, 'queued');
+    assert.equal(whyQueued(second, [{ ...first, status: 'in_progress' }], { budget: { jobs: 2 } }), `Run ${first.number} of the same workflow is running.`);
 });
 
 test('runs that go together share nothing that act writes, and an action folder is used again', async (t) => {

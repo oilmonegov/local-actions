@@ -241,7 +241,7 @@ export function whyQueued(run, runs, machine) {
     }
 
     const running = runs.filter(({ status }) => status === 'in_progress').sort((one, other) => one.number - other.number);
-    const same = running.find(({ file, branch }) => file === run.file && branch === run.branch);
+    const same = running.find(({ file, branch, builds }) => file === run.file && (branch === run.branch || builds || run.builds));
     const most = mostRuns(machine?.budget.jobs ?? 2);
 
     if (!same && running.length < most) {
@@ -249,7 +249,7 @@ export function whyQueued(run, runs, machine) {
     }
 
     const full = most === 1 ? 'One run goes at a time.' : `${most} runs go at a time.`;
-    const reason = same ? `Run ${same.number} of the same workflow and branch is running.` : full;
+    const reason = same ? `Run ${same.number} of the same workflow${same.branch === run.branch ? ' and branch' : ''} is running.` : full;
     const found = heldBack(same ? [same] : running, running);
 
     return found ? `${reason} Run ${found.number} waits: ${lower(found.held)}` : reason;
