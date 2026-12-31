@@ -231,6 +231,9 @@ function heldBack(blockers, running) {
     return held(blockers).find(says) ?? (held(blockers).length ? held(running).find(says) : undefined);
 }
 
+/** How many runs may go together: as many as the jobs of the budget. "auto" takes the highest number the screen offers. */
+export const mostRuns = (jobs) => (jobs === 'auto' ? 4 : jobs);
+
 /** Why a queued run waits, from what Runner.next() looks at. */
 export function whyQueued(run, runs, machine) {
     if (machine?.paused) {
@@ -238,14 +241,15 @@ export function whyQueued(run, runs, machine) {
     }
 
     const running = runs.filter(({ status }) => status === 'in_progress').sort((one, other) => one.number - other.number);
-    const same = running.find(({ file }) => file === run.file);
-    const one = machine?.budget.jobs === 1;
+    const same = running.find(({ file, branch, builds }) => file === run.file && (branch === run.branch || builds || run.builds));
+    const most = mostRuns(machine?.budget.jobs ?? 2);
 
-    if (!same && running.length < (one ? 1 : 2)) {
+    if (!same && running.length < most) {
         return 'It is about to start.';
     }
 
-    const reason = same ? `Run ${same.number} of the same workflow is running.` : one ? 'One run goes at a time.' : 'Two runs go at a time.';
+    const full = most === 1 ? 'One run goes at a time.' : `${most} runs go at a time.`;
+    const reason = same ? `Run ${same.number} of the same workflow${same.branch === run.branch ? ' and branch' : ''} is running.` : full;
     const found = heldBack(same ? [same] : running, running);
 
     return found ? `${reason} Run ${found.number} waits: ${lower(found.held)}` : reason;

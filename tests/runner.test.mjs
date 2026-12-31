@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { chmodSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -6,6 +7,7 @@ import { createApp, isBranch } from '../lib/app.mjs';
 import { defaults } from '../lib/config.mjs';
 import { Runner } from '../lib/runner.mjs';
 import { Store } from '../lib/store.mjs';
+import { whyQueued } from '../public/say.js';
 import { commit, git, temporary, write } from './helpers.mjs';
 
 const ci = `name: ci
@@ -246,6 +248,143 @@ test('re-running what failed takes along what waited for it', async (t) => {
     assert.deepEqual(again.only, ['a', 'b']);
     assert.equal(again.attemptOf, run.number);
     assert.equal(again.partial, false);
+});
+
+/** Runs that only go on the list: "end" takes one off again, and lets the queue go on. */
+function standIn(runner) {
+    runner.carryOut = async (run) => {
+        run.status = 'in_progress';
+        runner.active.set(run.number, { run, program: { kill() {} } });
+    };
+
+    return (run) => {
+        run.status = 'completed';
+        runner.active.delete(run.number);
+        runner.next();
+    };
+}
+
+const ciRun = async (runner, branch) => (await runner.requestByHand({ branch, file: '.github/workflows/ci.yml' }))[0];
+
+test('as many runs of one workflow go together as the budget has jobs, and four for "auto"', async (t) => {
+    for (const [jobs, most, chosen] of [[1, 1], [2, 2], [3, 3], ['auto', 4], [1, 3, 3]]) {
+        const { runner, store, push } = await setUp(t, { config: { jobs } });
+        const end = standIn(runner);
+
+        if (chosen) {
+            store.set('jobs', chosen);
+        }
+
+        const runs = [];
+
+        for (let at = 0; at <= most; at++) {
+            push(`feature/${at}`, 'Change');
+            runs.push(await ciRun(runner, `feature/${at}`));
+        }
+
+        runner.next();
+        assert.equal(runner.active.size, 0, 'a held queue starts nothing');
+        runner.pause(false);
+        assert.deepEqual(runs.map(({ status }) => status), [...Array(most).fill('in_progress'), 'queued'], `jobs ${chosen ?? jobs}`);
+        end(runs[0]);
+        assert.equal(runs.at(-1).status, 'in_progress');
+    }
+});
+
+test('a run waits for one of its workflow and branch, also a cancelled one, and lets others pass', async (t) => {
+    const { runner, push } = await setUp(t, { config: { jobs: 3 } });
+    const end = standIn(runner);
+    runner.pause(false);
+    push('feature/x', 'One');
+    const first = await ciRun(runner, 'feature/x');
+    push('feature/x', 'Two');
+    const second = await ciRun(runner, 'feature/x');
+    push('feature/y', 'Other');
+    const other = await ciRun(runner, 'feature/y');
+
+    assert.equal(first.cancelling, true);
+    assert.deepEqual([first, second, other].map(({ status }) => status), ['in_progress', 'queued', 'in_progress']);
+    end(first);
+    assert.equal(second.status, 'in_progress');
+});
+
+test('a local Docker action keeps runs of one workflow apart, for they would share its image', async (t) => {
+    const { app, runner, push } = await setUp(t);
+    standIn(runner);
+    const ask = async (branch) => {
+        git(app, 'switch', '--quiet', 'main');
+        const sha = push(branch, 'Action', { '.github/actions/x/action.yml': `runs: { using: 'docker', image: Dockerfile }\n`, note: branch });
+        return runner.request({ branch, sha, event: 'push', workflow: (await runner.workflowsAt(sha)).find(({ file }) => file.endsWith('ci.yml')) });
+    };
+
+    const first = await ask('one');
+    const second = await ask('two');
+
+    assert.equal(first.builds, true);
+    assert.equal(second.status, 'queued');
+    assert.equal(whyQueued(second, [{ ...first, status: 'in_progress' }], { budget: { jobs: 2 } }), `Run ${first.number} of the same workflow is running.`);
+});
+
+test('runs that go together share nothing that act writes, and an action folder is used again', async (t) => {
+    const { runner, store, push } = await setUp(t, { config: { jobs: 3 } });
+    const folder = temporary(t);
+    // An act that writes down how it was called, and goes on until it may end.
+    write(folder, {
+        act: `#!/usr/bin/env node
+const fs = require('node:fs');
+fs.writeFileSync(\`${folder}/\${process.pid}.tmp\`, JSON.stringify({ args: process.argv.slice(2), host: process.env.DOCKER_HOST }));
+fs.renameSync(\`${folder}/\${process.pid}.tmp\`, \`${folder}/\${process.pid}.json\`);
+setInterval(() => fs.existsSync('${folder}/end') && process.exit(0), 20);
+`,
+    });
+    chmodSync(join(folder, 'act'), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${folder}:${path}`;
+    t.after(() => {
+        write(folder, { end: '' });
+        process.env.PATH = path;
+    });
+    // High numbers, so that no socket or port of a Local Actions that runs on this computer is taken.
+    store.add({ number: 7_000_000 + (process.pid % 9000), workflow: '', branch: '', headSha: '', status: 'completed', conclusion: null, jobs: [], createdAt: 0 });
+
+    const until = async (done) => {
+        for (let tries = 0; !done(); tries++) {
+            assert.ok(tries < 500, 'it took too long');
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+    };
+    const calls = () => readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => {
+        const { args, host } = JSON.parse(readFileSync(join(folder, name), 'utf8'));
+        const of = (flag) => args[args.indexOf(flag) + 1];
+
+        return { of, host, actions: of('--action-cache-path') };
+    });
+
+    push('feature/x', 'One');
+    push('feature/y', 'Two');
+    await ciRun(runner, 'feature/x');
+    await ciRun(runner, 'feature/y');
+    await runner.requestByHand({ branch: 'feature/x', file: '.local-actions/workflows/only-here.yml' });
+    runner.pause(false);
+    await until(() => calls().length === 3);
+    const together = calls().filter(({ of }) => of('--workflows').endsWith('ci.yml'));
+    const [one, two] = together;
+
+    for (const flag of ['--action-cache-path', '--directory', '--workflows', '--eventpath', '--artifact-server-path', '--artifact-server-port']) {
+        assert.notEqual(one.of(flag), two.of(flag), flag);
+    }
+
+    assert.notEqual(one.host, two.host);
+    assert.equal(new Set(calls().map(({ actions }) => actions)).size, 3, 'another workflow has its own');
+
+    write(folder, { end: '' });
+    await until(() => !runner.active.size);
+    const before = calls();
+    await ciRun(runner, 'main');
+    await until(() => !runner.active.size && calls().length === 4);
+    const after = calls().find(({ host }) => !before.some((call) => call.host === host));
+
+    assert.ok(together.some(({ actions }) => actions === after.actions));
 });
 
 test('names of branches are safe to hand to git', () => {

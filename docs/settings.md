@@ -30,6 +30,10 @@ With your GitHub login (`up --github`, `up --report` or `"pulls"`), it also catc
 | `cpuShare`    | `0.6`   | The part of Docker's processors for all jobs, 0.1 to 1  |
 | `memoryShare` | `0.75`  | The part of Docker's memory for all jobs, 0.1 to 1      |
 
+`jobs` also limits how many runs go together, so that reviews of different pull requests do not wait for each other. With `2`, at most two runs go at once. With `"auto"`, at most 4. Two runs of the same workflow on the same branch still go one after the other. So do all runs of one workflow when the repository has a Docker action of its own, because they would share its image.
+
+Jobs that call a model use its rate limit and budget faster when they go together. Choose `1` to make them go one by one.
+
 These are the most, not a promise. Fewer jobs go when the computer is hot, short of memory or busy, and the screen says which. macOS warns of little memory early, so its mild warning counts only when less than a quarter is free.
 
 ## The machine for your jobs

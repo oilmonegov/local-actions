@@ -18,7 +18,7 @@ Usage: local-actions [command]     (inside a git repository, or with --repo)
 
   up                    Start it, and show where the screen is. This is also what no command does.
       --watch <what>      What starts by itself: all, pulls, none, or branches (main,feature/x). Add pulls to a list for both (pulls,main)
-      --jobs <n|auto>     The budget: how many jobs at once (2)
+      --jobs <n|auto>     The budget: how many jobs at once, and how many runs go together (2)
       --github            Use your "gh" login, to find pull requests
       --report            The same, and tell GitHub how each run ends
                           Both are remembered. --no-report and --no-github turn them off
