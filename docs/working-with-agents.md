@@ -105,7 +105,7 @@ An agent, or a script of yours, that prefers data to text can add `--json`.
 
 ## Several agents at once
 
-Agents in the same repository share one queue, so ten checks at once do not mean ten times the work for your computer: they take turns. Let each work on a branch of its own, best in its own [git worktree](https://git-scm.com/docs/git-worktree). When a newer commit of the same branch comes in, the check of the older one stops, because nobody needs its answer any more.
+Agents in the same repository share one queue, so ten checks at once do not mean ten times the work for your computer. Only a few jobs go at a time (two, unless you [choose otherwise](settings.md#how-much-of-the-computer)), and the other checks wait their turn. Let each work on a branch of its own, best in its own [git worktree](https://git-scm.com/docs/git-worktree). When a newer commit of the same branch comes in, the check of the older one stops, because nobody needs its answer any more.
 
 ## What stays yours
 

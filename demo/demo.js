@@ -75,9 +75,28 @@
     const now = run(48, 'Let customers change a booking from the confirmation page', {
         branch: 'feature/change-booking', pull: 212, status: 'in_progress', conclusion: null, createdAt: started, startedAt: started, completedAt: null, report: null, jobs: plan(),
     });
+    /** A second run of the same workflow, on another branch, caught in the middle of its tests. It stays there. */
+    const since = Date.now() - 130_000;
+    const halfway = end(plan(), since, good).map((one) => {
+        if (['lint', 'types'].includes(one.id)) {
+            return one;
+        }
+
+        const isGoing = one.jobId === 'test';
+
+        return {
+            ...one, status: isGoing ? 'in_progress' : 'queued', conclusion: null, peakMemory: null, completedAt: null,
+            startedAt: isGoing ? one.startedAt : null,
+            steps: one.steps.map((s, index) => {
+                const status = !isGoing || index > 3 ? 'queued' : index === 3 ? 'in_progress' : 'completed';
+
+                return { ...s, status, conclusion: status === 'completed' ? 'success' : null, startedAt: status === 'queued' ? null : s.startedAt, completedAt: status === 'completed' ? s.completedAt : null };
+            }),
+        };
+    });
     const all = [
-        run(50, 'Update the date picker to its new version', { branch: 'chore/date-picker', event: 'push', status: 'queued', conclusion: null, createdAt: Date.now(), startedAt: null, completedAt: null, report: null, jobs: plan(), typical: {} }),
-        run(49, 'Send a receipt after each booking', { branch: 'feature/receipts', pull: 213, status: 'queued', conclusion: null, createdAt: Date.now(), startedAt: null, completedAt: null, report: null, jobs: plan(), typical: {} }),
+        run(50, 'Update the date picker', { branch: 'chore/date-picker', event: 'push', status: 'queued', conclusion: null, createdAt: Date.now(), startedAt: null, completedAt: null, report: null, jobs: plan(), typical: {} }),
+        run(49, 'Send a receipt after each booking', { branch: 'feature/receipts', pull: 213, status: 'in_progress', conclusion: null, createdAt: since, startedAt: since, completedAt: null, report: null, jobs: halfway }),
         now,
         past(47, 'Show prices in the visitor’s own currency', 'feature/currency', 38, bad, {
             conclusion: 'failure', pull: 209,

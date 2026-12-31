@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brokenTests, detail, explain, lastWord, left, list, sayComputer, progressOf, sayStep, verdict, ordinal, whyQueued } from '../public/say.js';
+import { mostRuns, brokenTests, detail, explain, lastWord, left, list, sayComputer, progressOf, sayStep, verdict, ordinal, whyQueued } from '../public/say.js';
 
 const NOW = 100_000;
 const job = (name, state, more = {}) => ({
@@ -112,8 +112,9 @@ test('the test that broke is named, once', () => {
     assert.equal(lastWord(['It failed badly', '    expected: 0.25,']), 'It failed badly');
 });
 
-const waits = (file = 'ci.yml') => run([], { number: 50, file, status: 'queued' });
-const going = (number, file, ...held) => run(held.map((text, at) => job(`j${at}`, 'queued', { held: text })), { number, file });
+const waits = (file = 'ci.yml') => run([], { number: 50, file, branch: 'x', status: 'queued' });
+const going = (number, file, ...held) => run(held.map((text, at) => job(`j${at}`, 'queued', { held: text })), { number, file, branch: 'x' });
+const elsewhere = (number) => ({ ...going(number, 'ci.yml'), branch: `other-${number}` });
 const machine = (jobs = 2, paused = false) => ({ paused, budget: { jobs } });
 const hot = 'The computer is hot. Waiting for it to cool down.';
 const turn = 'Waits for its turn.';
@@ -121,21 +122,30 @@ const turn = 'Waits for its turn.';
 test('a queued run says why it waits, the first reason that holds', () => {
     assert.equal(whyQueued(waits(), [], machine()), 'It is about to start.');
     assert.equal(whyQueued(waits(), [going(48, 'other.yml')], machine()), 'It is about to start.');
-    assert.equal(whyQueued(waits(), [going(48, 'ci.yml')], machine()), 'Run 48 of the same workflow is running.');
-    assert.equal(whyQueued(waits(), [going(48, 'a.yml')], machine(1)), 'One run goes at a time.');
-    assert.equal(whyQueued(waits(), [going(47, 'a.yml'), going(48, 'b.yml')], machine('auto')), 'Two runs go at a time.');
+    assert.equal(whyQueued(waits(), [going(48, 'ci.yml')], machine()), 'Run 48 of the same workflow and branch is running.');
+    assert.equal(whyQueued(waits(), [elsewhere(48)], machine()), 'It is about to start.');
     // Two hold at once.
     assert.equal(whyQueued(waits(), [going(48, 'ci.yml', hot)], machine(2, true)), 'The queue is on hold.');
-    assert.equal(whyQueued(waits(), [going(48, 'ci.yml')], machine(1)), 'Run 48 of the same workflow is running.');
+    assert.equal(whyQueued(waits(), [going(48, 'ci.yml')], machine(1)), 'Run 48 of the same workflow and branch is running.');
+});
+
+test('a queued run says how many runs go at a time, for each budget', () => {
+    for (const [jobs, most, reason] of [[1, 1, 'One run goes at a time.'], [2, 2, '2 runs go at a time.'], [3, 3, '3 runs go at a time.'], ['auto', 4, '4 runs go at a time.']]) {
+        const running = Array.from({ length: most }, (_, at) => elsewhere(at + 1));
+
+        assert.equal(mostRuns(jobs), most);
+        assert.equal(whyQueued(waits(), running, machine(jobs)), reason);
+        assert.equal(whyQueued(waits(), running.slice(1), machine(jobs)), 'It is about to start.');
+    }
 });
 
 test('a queued run also says what holds back the run it waits for', () => {
     const memory = 'This job needs about 2.3 GB, and Docker has 2.6 GB free.';
-    const same = 'Run 48 of the same workflow is running.';
+    const same = 'Run 48 of the same workflow and branch is running.';
 
     assert.equal(
         whyQueued(waits(), [going(47, 'a.yml'), going(48, 'b.yml', hot)], machine()),
-        'Two runs go at a time. Run 48 waits: the computer is hot. Waiting for it to cool down.',
+        '2 runs go at a time. Run 48 waits: the computer is hot. Waiting for it to cool down.',
     );
     assert.equal(whyQueued(waits(), [going(47, 'a.yml', memory), going(48, 'ci.yml', turn, memory)], machine()), `${same} Run 48 waits: this job needs about 2.3 GB, and Docker has 2.6 GB free.`);
     assert.equal(whyQueued(waits(), [going(48, 'a.yml', 'One job goes at a time.')], machine(1)), 'One run goes at a time. Run 48 waits: one job goes at a time.');
