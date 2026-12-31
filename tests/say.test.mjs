@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brokenTests, detail, explain, lastWord, left, list, sayComputer, progressOf, sayStep, verdict } from '../public/say.js';
+import { brokenTests, detail, explain, lastWord, left, list, sayComputer, progressOf, sayStep, verdict, ordinal, whyQueued } from '../public/say.js';
 
 const NOW = 100_000;
 const job = (name, state, more = {}) => ({
@@ -110,4 +110,42 @@ test('the test that broke is named, once', () => {
     assert.equal(brokenTests([tests('adds', 'divides')]), '2 tests failed.');
     assert.equal(brokenTests([]), null);
     assert.equal(lastWord(['It failed badly', '    expected: 0.25,']), 'It failed badly');
+});
+
+const waits = (file = 'ci.yml') => run([], { number: 50, file, status: 'queued' });
+const going = (number, file, ...held) => run(held.map((text, at) => job(`j${at}`, 'queued', { held: text })), { number, file });
+const machine = (jobs = 2, paused = false) => ({ paused, budget: { jobs } });
+const hot = 'The computer is hot. Waiting for it to cool down.';
+const turn = 'Waits for its turn.';
+
+test('a queued run says why it waits, the first reason that holds', () => {
+    assert.equal(whyQueued(waits(), [], machine()), 'It is about to start.');
+    assert.equal(whyQueued(waits(), [going(48, 'other.yml')], machine()), 'It is about to start.');
+    assert.equal(whyQueued(waits(), [going(48, 'ci.yml')], machine()), 'Run 48 of the same workflow is running.');
+    assert.equal(whyQueued(waits(), [going(48, 'a.yml')], machine(1)), 'One run goes at a time.');
+    assert.equal(whyQueued(waits(), [going(47, 'a.yml'), going(48, 'b.yml')], machine('auto')), 'Two runs go at a time.');
+    // Two hold at once.
+    assert.equal(whyQueued(waits(), [going(48, 'ci.yml', hot)], machine(2, true)), 'The queue is on hold.');
+    assert.equal(whyQueued(waits(), [going(48, 'ci.yml')], machine(1)), 'Run 48 of the same workflow is running.');
+});
+
+test('a queued run also says what holds back the run it waits for', () => {
+    const memory = 'This job needs about 2.3 GB, and Docker has 2.6 GB free.';
+    const same = 'Run 48 of the same workflow is running.';
+
+    assert.equal(
+        whyQueued(waits(), [going(47, 'a.yml'), going(48, 'b.yml', hot)], machine()),
+        'Two runs go at a time. Run 48 waits: the computer is hot. Waiting for it to cool down.',
+    );
+    assert.equal(whyQueued(waits(), [going(47, 'a.yml', memory), going(48, 'ci.yml', turn, memory)], machine()), `${same} Run 48 waits: this job needs about 2.3 GB, and Docker has 2.6 GB free.`);
+    assert.equal(whyQueued(waits(), [going(48, 'a.yml', 'One job goes at a time.')], machine(1)), 'One run goes at a time. Run 48 waits: one job goes at a time.');
+    // "Waits for its turn." gives way to what another running run says, or to nothing.
+    assert.equal(whyQueued(waits(), [going(47, 'a.yml', hot), going(48, 'ci.yml', turn)], machine()), `${same} Run 47 waits: the computer is hot. Waiting for it to cool down.`);
+    assert.equal(whyQueued(waits(), [going(48, 'ci.yml', turn)], machine()), same);
+    assert.equal(whyQueued(waits(), [going(47, 'a.yml', hot), going(48, 'ci.yml', null)], machine()), same);
+    assert.equal(whyQueued(waits(), [going(48, 'ci.yml', hot)], machine(2, true)), 'The queue is on hold.');
+});
+
+test('places are said the English way', () => {
+    assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 111].map(ordinal), ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '23rd', '111th']);
 });

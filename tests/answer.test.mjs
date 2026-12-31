@@ -254,6 +254,25 @@ test('the pages that name the JSON fields name the addresses too', () => {
     }
 });
 
+test('status ends the line of a queued run with its place, also with runs that are not listed', async (t) => {
+    const waits = (number, place) => ({ ...run(null, [], { number, place }), status: 'queued' });
+    // 16 queued, newest first as the runner sends them. Run 3 was put first; 1 is not among the 15 listed.
+    const all = [run('success', [], { number: 20 }), ...Array.from({ length: 16 }, (_, at) => waits(16 - at, 16 - at === 3 ? 0 : 16 - at))];
+    const { call } = await serve(t, { 'GET runs': all });
+    const lines = (await call('status')).out.trimEnd().split('\n');
+    const of = (number) => lines.find((line) => line.includes(` ${number}  ci`));
+
+    assert.equal(lines.length, 15);
+    assert.match(of(20), /main@aaaaaaa$/);
+    assert.match(of(3), /queued \(1st\)$/);
+    assert.match(of(4), /queued \(4th\)$/);
+    assert.match(of(11), /queued \(11th\)$/);
+    assert.match(of(12), /queued \(12th\)$/);
+    assert.match(of(13), /queued \(13th\)$/);
+    assert.match(of(16), /queued \(16th\)$/);
+    assert.ok(!('place' in JSON.parse((await call('status', '--json')).out).runs[1]));
+});
+
 test('"--if-missing" says when nothing was queued, and names only what is new', async (t) => {
     const found = run('failure', [], { already: true });
     const answers = { 'POST runs': [found] };

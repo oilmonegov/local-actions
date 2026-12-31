@@ -44,7 +44,7 @@ It does not go with `--job` or `--wait`.
 
 | Command                     | What it does                                                         |
 | --------------------------- | -------------------------------------------------------------------- |
-| `local-actions status`      | The last 15 runs                                                     |
+| `local-actions status`      | The last 15 runs. A queued one ends with its place, like `(2nd)`     |
 | `local-actions show [run]`  | How a run stands, and what is wrong with it                          |
 | `local-actions log [run]`   | The log of what failed, or of what runs now                          |
 | `local-actions logs`        | What the runner itself says                                          |

@@ -389,6 +389,13 @@ ui-segmented-control {
 .top[data-small] :is(.brand span, .repo, nav) {
     visibility: hidden;
 }
+.queued {
+    align-self: center;
+    font-size: 14px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
 .brand {
     display: flex;
     align-items: center;
@@ -1083,8 +1090,13 @@ label.setting {
 }
 .queue .text {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
 }
-.queue :is(a:not(.out), small),
+.queue .turn {
+    overflow-wrap: anywhere;
+}
+.queue :is(a:not(.out), small:not(.turn)),
 .rows a:not(.out) {
     overflow: hidden;
     text-overflow: ellipsis;

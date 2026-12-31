@@ -77,7 +77,7 @@
     });
     const all = [
         run(50, 'Update the date picker to its new version', { branch: 'chore/date-picker', event: 'push', status: 'queued', conclusion: null, createdAt: Date.now(), startedAt: null, completedAt: null, report: null, jobs: plan(), typical: {} }),
-        run(49, 'Let customers change a booking from the confirmation page', { branch: 'feature/change-booking', pull: 212, workflow: 'Secrets', status: 'queued', conclusion: null, createdAt: Date.now(), startedAt: null, completedAt: null, report: null, jobs: [job('gitleaks', 'Gitleaks', [])], typical: {} }),
+        run(49, 'Send a receipt after each booking', { branch: 'feature/receipts', pull: 213, status: 'queued', conclusion: null, createdAt: Date.now(), startedAt: null, completedAt: null, report: null, jobs: plan(), typical: {} }),
         now,
         past(47, 'Show prices in the visitor’s own currency', 'feature/currency', 38, bad, {
             conclusion: 'failure', pull: 209,

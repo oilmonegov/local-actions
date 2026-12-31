@@ -215,6 +215,42 @@ export function detail(run) {
 
 const lower = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 
+/** The queued runs, the next to start first. */
+export const inLine = (runs) => runs.filter(({ status }) => status === 'queued').sort((one, other) => one.place - other.place || one.number - other.number);
+
+/** 1st, 2nd, 3rd, 4th, and 11th, 12th, 13th. */
+export const ordinal = (number) => `${number}${([11, 12, 13].includes(number % 100) ? null : ['st', 'nd', 'rd'][(number % 10) - 1]) ?? 'th'}`;
+
+const TURN = 'Waits for its turn.';
+
+/** The held job to name: one that says why. "Waits for its turn." does not, so another running run may have to. */
+function heldBack(blockers, running) {
+    const held = (runs) => runs.flatMap(({ number, jobs }) => jobs.filter(({ status, held }) => status !== 'completed' && held).map(({ held }) => ({ number, held })));
+    const says = ({ held }) => held !== TURN;
+
+    return held(blockers).find(says) ?? (held(blockers).length ? held(running).find(says) : undefined);
+}
+
+/** Why a queued run waits, from what Runner.next() looks at. */
+export function whyQueued(run, runs, machine) {
+    if (machine?.paused) {
+        return 'The queue is on hold.';
+    }
+
+    const running = runs.filter(({ status }) => status === 'in_progress').sort((one, other) => one.number - other.number);
+    const same = running.find(({ file }) => file === run.file);
+    const one = machine?.budget.jobs === 1;
+
+    if (!same && running.length < (one ? 1 : 2)) {
+        return 'It is about to start.';
+    }
+
+    const reason = same ? `Run ${same.number} of the same workflow is running.` : one ? 'One run goes at a time.' : 'Two runs go at a time.';
+    const found = heldBack(same ? [same] : running, running);
+
+    return found ? `${reason} Run ${found.number} waits: ${lower(found.held)}` : reason;
+}
+
 /** What often goes wrong here, and what to do about it. Only for what the log says beyond doubt. */
 const causes = [
     [/port is already allocated|address already in use|ports are not available/i, 'A port that it needs is taken on this computer.', 'Stop what uses it. Or let the service choose one: write “6379” in place of “6379:6379”.'],
